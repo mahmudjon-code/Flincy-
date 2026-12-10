@@ -537,7 +537,7 @@ Widget _calendar() {
 
 Future<void> exportBackup(BuildContext context) async {
   final bytes = Uint8List.fromList(utf8.encode(app.store.encode()));
-  final path = await FilePicker.platform.saveFile(fileName: 'word-cards-backup.json', bytes: bytes);
+  final path = await FilePicker.saveFile(fileName: 'word-cards-backup.json', bytes: bytes);
   if (path != null) {
     app.store.settings['lastBackup'] = DateTime.now().millisecondsSinceEpoch;
     await app.save();
@@ -556,10 +556,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
   Future<void> backup() => exportBackup(context);
   Future<void> restore() async {
-    final file = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
-    if (file == null) return;
+    final file = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
+    if (file.isEmpty) return;
     try {
-      final data = Map<String, dynamic>.from(jsonDecode(utf8.decode(file.files.single.bytes!)));
+      final data = Map<String, dynamic>.from(jsonDecode(utf8.decode(await file.single.readAsBytes())));
       if (data['decks'] is! List) throw const FormatException();
       if (await askConfirm(context, 'Восстановить копию?', 'Текущие данные будут заменены данными из файла.')) {
         app.store = WordStore.fromJson(data); await app.save(); await syncReminder();
