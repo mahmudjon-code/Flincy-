@@ -92,6 +92,26 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
       - name: Resolve packages
         run: flutter pub get
+      - name: Patch Android plugin compile SDK requirements
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          cache = Path(os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache")))
+          root = cache / "hosted" / "pub.dev"
+          changed = []
+          if root.exists():
+              for gradle in root.glob("*/android/build.gradle*"):
+                  source = gradle.read_text()
+                  updated = re.sub(r"(?m)^(\\s*compileSdkVersion\\s+)\\d+", r"\\g<1>36", source)
+                  updated = re.sub(r"(?m)^(\\s*compileSdk\\s*=\\s*)\\d+", r"\\g<1>36", updated)
+                  updated = updated.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
+                  updated = updated.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+                  if updated != source:
+                      gradle.write_text(updated)
+                      changed.append(str(gradle))
+          print("Patched Android plugin Gradle files:", changed)
+          PY
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
       - name: Run widget tests
