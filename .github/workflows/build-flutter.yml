@@ -71,13 +71,22 @@ jobs:
                           s = s.replace("dependencies {", dep, 1)
                       else:
                           s += "\n" + dep + "}\n"
-              if kts.exists():
-                  s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
-                  s = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 36", s)
-              else:
-                  s = s.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
-                  s = re.sub(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", s)
+              lines = s.splitlines()
+              for i, line in enumerate(lines):
+                  stripped = line.strip()
+                  if re.match(r"compileSdkVersion\s*=", stripped):
+                      lines[i] = re.sub(r"compileSdkVersion\s*=.*", "compileSdkVersion = 36", line)
+                  elif re.match(r"compileSdkVersion\s+", stripped):
+                      lines[i] = re.sub(r"compileSdkVersion\s+.*", "compileSdkVersion 36", line)
+                  elif re.match(r"compileSdk\s*=", stripped):
+                      lines[i] = re.sub(r"compileSdk\s*=.*", "compileSdk = 36", line)
+              s = "\n".join(lines) + "\n"
               p.write_text(s)
+              print("Final app Gradle compileSdk lines:")
+              for line in lines:
+                  if "compileSdk" in line:
+                      print(line)
+
           PY
       - name: Install Android API 36
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
