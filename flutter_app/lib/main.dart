@@ -1,205 +1,570 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:vibration/vibration.dart';
 
-const green = Color(0xFF287653);
-const pale = Color(0xFFE4F1E8);
-const ink = Color(0xFF17251E);
+import 'word_models.dart';
 
-void main() => runApp(const FlincyApp());
-
-class Flashcard {
-  Flashcard(this.id, this.word, this.meaning, {this.example = '', this.due = 0, this.interval = 0, this.ease = 2.5, this.reviews = 0});
-  final String id;
-  String word, meaning, example;
-  int due, interval, reviews;
-  double ease;
-  Map<String, dynamic> toJson() => {'id': id, 'word': word, 'meaning': meaning, 'example': example, 'due': due, 'interval': interval, 'ease': ease, 'reviews': reviews};
-  factory Flashcard.fromJson(Map<String, dynamic> j) => Flashcard(j['id'], j['word'], j['meaning'], example: j['example'] ?? '', due: j['due'] ?? 0, interval: j['interval'] ?? 0, ease: (j['ease'] ?? 2.5).toDouble(), reviews: j['reviews'] ?? 0);
+const levels = <String>[
+  'A1','A2','B1','B2','C1','C2','A1–A2','A2–B1','B1–B2','B2–C1','C1–C2','IELTS фразы'
+];
+const palette = <String, Color>{
+  'blue': Color(0xFF4255FF), 'gold': Color(0xFFE3B341), 'green': Color(0xFF18AE79),
+  'red': Color(0xFFE5484D), 'violet': Color(0xFF8B5CF6), 'teal': Color(0xFF14B8A6),
+  'pink': Color(0xFFEC4899), 'orange': Color(0xFFF97316), 'sky': Color(0xFF38BDF8),
+  'lime': Color(0xFF84CC16), 'graphite': Color(0xFF94A3B8),
+};
+const intervalDays = [1, 2, 4, 8, 16, 32, 64];
+String uid() => '${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(999999)}';
+String dayKey([DateTime? date]) => (date ?? DateTime.now()).toIso8601String().substring(0, 10);
+bool isDue(WordCard c) => c.due == 0 || c.due <= DateTime.now().millisecondsSinceEpoch;
+String pluralCards(int n) {
+  final a = n % 10, b = n % 100;
+  if (a == 1 && b != 11) return 'карточка';
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return 'карточки';
+  return 'карточек';
 }
 
-class Deck {
-  Deck(this.id, this.name, this.description, [this.cards = const []]);
-  final String id;
-  String name, description;
-  List<Flashcard> cards;
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'description': description, 'cards': cards.map((c) => c.toJson()).toList()};
-  factory Deck.fromJson(Map<String, dynamic> j) => Deck(j['id'], j['name'], j['description'] ?? '', (j['cards'] as List? ?? []).map((e) => Flashcard.fromJson(Map<String, dynamic>.from(e))).toList());
-}
+final app = AppController();
+final tts = FlutterTts();
+final notifications = FlutterLocalNotificationsPlugin();
 
-class FlincyApp extends StatefulWidget {
-  const FlincyApp({super.key});
-  @override State<FlincyApp> createState() => _FlincyAppState();
-}
-class _FlincyAppState extends State<FlincyApp> {
-  bool dark = false;
-  @override Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'Flincy', themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green), scaffoldBackgroundColor: const Color(0xFFF6F7F3), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF6F7F3), foregroundColor: ink, elevation: 0)),
-    darkTheme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green, brightness: Brightness.dark)),
-    home: LibraryScreen(dark: dark, onTheme: () => setState(() => dark = !dark)),
-  );
-}
-
-class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key, required this.dark, required this.onTheme});
-  final bool dark; final VoidCallback onTheme;
-  @override State<LibraryScreen> createState() => _LibraryScreenState();
-}
-class _LibraryScreenState extends State<LibraryScreen> {
-  List<Deck> decks = [];
-  bool loading = true;
-  int page = 0, reviewedToday = 0;
-  String get dayKey => DateTime.now().toIso8601String().substring(0, 10);
-  int get total => decks.fold(0, (n, d) => n + d.cards.length);
-  int get due => decks.fold(0, (n, d) => n + d.cards.where((c) => c.due <= DateTime.now().millisecondsSinceEpoch).length);
-  @override void initState() { super.initState(); load(); }
+class AppController extends ChangeNotifier {
+  WordStore store = WordStore();
+  bool ready = false;
   Future<void> load() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('flincy_decks');
-    if (raw != null) { try { decks = (jsonDecode(raw) as List).map((e) => Deck.fromJson(Map<String, dynamic>.from(e))).toList(); } catch (_) {} }
-    reviewedToday = p.getInt('reviewed_' + dayKey) ?? 0;
-    if (decks.isEmpty) {
-      decks = [Deck('starter', 'Everyday English', 'Useful words for daily communication', [
-        Flashcard('a', 'Curious', 'Eager to learn or know something.', example: 'I am curious about science.'),
-        Flashcard('b', 'Reliable', 'Able to be trusted or depended on.', example: 'A reliable teammate keeps promises.'),
-        Flashcard('c', 'Improve', 'To make something better.', example: 'Practice helps you improve.'),
-      ])];
-      await save();
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('wordcards.v1') ?? prefs.getString('flincy_decks');
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic> && decoded['decks'] is List) {
+          store = WordStore.fromJson(decoded);
+        }
+      } catch (_) {}
     }
-    if (mounted) setState(() => loading = false);
+    // Migrate the earlier native prototype format if it exists.
+    if (store.decks.isEmpty) {
+      final old = prefs.getString('flincy_decks');
+      if (old != null) {
+        try {
+          final list = jsonDecode(old) as List;
+          store.decks = list.map((e) {
+            final m = Map<String, dynamic>.from(e);
+            return WordDeck(id: (m['id'] ?? uid()).toString(), name: (m['name'] ?? 'Колода').toString(),
+              cards: (m['cards'] as List? ?? []).map((c) {
+                final x = Map<String, dynamic>.from(c);
+                return WordCard(id: (x['id'] ?? uid()).toString(), en: (x['word'] ?? '').toString(), tr: (x['meaning'] ?? '').toString(), ex: (x['example'] ?? '').toString(), ok: (x['reviews'] ?? 0) as int);
+              }).toList());
+          }).toList();
+        } catch (_) {}
+      }
+    }
+    ready = true;
+    notifyListeners();
   }
   Future<void> save() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('flincy_decks', jsonEncode(decks.map((d) => d.toJson()).toList()));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('wordcards.v1', store.encode());
+    notifyListeners();
   }
-  Future<void> createDeck() async {
-    final name = TextEditingController(), desc = TextEditingController();
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Create a deck'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: name, decoration: const InputDecoration(labelText: 'Deck name')), TextField(controller: desc, decoration: const InputDecoration(labelText: 'Description'))]), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Create'))]));
-    if (ok == true && name.text.trim().isNotEmpty) { setState(() => decks.insert(0, Deck(DateTime.now().microsecondsSinceEpoch.toString(), name.text.trim(), desc.text.trim()))); await save(); }
-    name.dispose(); desc.dispose();
+  WordCard? card(String id) {
+    for (final d in store.decks) {
+      for (final c in d.cards) { if (c.id == id) return c; }
+    }
+    return null;
   }
-  Future<void> openDeck(Deck d) async {
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: d, onChanged: () async { await save(); if (mounted) setState(() {}); })));
-    if (mounted) setState(() {});
+  WordDeck? deck(String id) {
+    for (final d in store.decks) { if (d.id == id) return d; }
+    return null;
   }
-  Future<void> review() async {
-    final cards = decks.expand((d) => d.cards).where((c) => c.due <= DateTime.now().millisecondsSinceEpoch).toList();
-    if (cards.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You are all caught up. Great work!'))); return; }
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(cards: cards, onRate: (card, score) async {
-      if (score < 3) { card.interval = 1; card.ease = max(1.3, card.ease - .2); }
-      else if (card.interval == 0) { card.interval = 1; }
-      else if (card.interval == 1) { card.interval = 3; }
-      else { card.interval = (card.interval * card.ease).round(); }
-      if (score >= 3) card.ease = max(1.3, card.ease + (0.1 - (5 - score) * (0.08 + (5 - score) * 0.02)));
-      card.reviews++; card.due = DateTime.now().add(Duration(days: card.interval)).millisecondsSinceEpoch;
-      reviewedToday++;
-      final p = await SharedPreferences.getInstance();
-      await p.setInt('reviewed_' + dayKey, reviewedToday);
-      await save();
-    })));
-    if (mounted) setState(() {});
+  List<WordCard> get allCards => store.decks.expand((d) => d.cards).toList();
+  int get total => allCards.length;
+  int get dueCount => allCards.where(isDue).length;
+  int get hardCount => allCards.where((c) => c.hard).length;
+  Map<String, dynamic> logFor([String? key]) {
+    final x = store.log[key ?? dayKey()];
+    if (x is Map) return {'k': (x['k'] as num?)?.toInt() ?? 0, 'd': (x['d'] as num?)?.toInt() ?? 0};
+    return {'k': 0, 'd': 0};
   }
-  @override Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return Scaffold(
-      appBar: AppBar(title: Row(children: [Container(width: 34, height: 34, decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(11)), child: const Icon(Icons.auto_awesome, color: Colors.white, size: 19)), const SizedBox(width: 10), const Text('flincy', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: -.7))]), actions: [IconButton(onPressed: widget.onTheme, icon: Icon(widget.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined))]),
-      body: IndexedStack(index: page, children: [library(), reviewTab(), insights()]),
-      floatingActionButton: page == 0 ? FloatingActionButton.extended(onPressed: createDeck, backgroundColor: green, foregroundColor: Colors.white, icon: const Icon(Icons.add), label: const Text('New deck')) : null,
-      bottomNavigationBar: NavigationBar(selectedIndex: page, onDestinationSelected: (v) => setState(() => page = v), destinations: const [NavigationDestination(icon: Icon(Icons.grid_view_rounded), label: 'Library'), NavigationDestination(icon: Icon(Icons.bolt_rounded), label: 'Review'), NavigationDestination(icon: Icon(Icons.insights_rounded), label: 'Insights')]),
+  int get streak {
+    final goal = (store.settings['goal'] as num?)?.toInt() ?? 20;
+    var date = DateTime.now();
+    var count = 0;
+    while (true) {
+      final l = logFor(dayKey(date));
+      if ((l['k'] as int) + (l['d'] as int) >= goal) { count++; date = date.subtract(const Duration(days: 1)); }
+      else if (count == 0 && dayKey(date) == dayKey()) { date = date.subtract(const Duration(days: 1)); }
+      else { break; }
+    }
+    return count;
+  }
+  Future<void> grade(WordCard c, bool known) async {
+    c.seen++;
+    if (known) {
+      c.st = 1; c.ok++; c.box = min(c.box + 1, 7);
+      c.due = DateTime.now().add(Duration(days: intervalDays[c.box - 1])).millisecondsSinceEpoch;
+      c.hard = false;
+    } else {
+      c.st = 2; c.bad++; c.hard = true; c.box = 0;
+      c.due = DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch;
+    }
+    final l = logFor();
+    l[known ? 'k' : 'd'] = (l[known ? 'k' : 'd'] as int) + 1;
+    store.log[dayKey()] = l;
+    await save();
+  }
+  Future<void> undoGrade(WordCard c, Map<String, dynamic> old, bool known, String date) async {
+    final restored = WordCard.fromJson(old);
+    c.en=restored.en; c.tr=restored.tr; c.ex=restored.ex; c.note=restored.note; c.img=restored.img;
+    c.st=restored.st; c.hard=restored.hard; c.due=restored.due; c.box=restored.box;
+    c.ok=restored.ok; c.bad=restored.bad; c.seen=restored.seen; c.lvl=restored.lvl;
+    final l = logFor(date); l[known ? 'k' : 'd'] = max(0, (l[known ? 'k' : 'd'] as int) - 1);
+    store.log[date] = l;
+    await save();
+  }
+}
+
+Future<void> speak(String text) async {
+  try {
+    await tts.setLanguage((app.store.settings['vacc'] ?? 'en-US').toString());
+    await tts.setSpeechRate(((app.store.settings['vrate'] ?? .9) as num).toDouble());
+    await tts.stop();
+    await tts.speak(text);
+  } catch (_) {}
+}
+
+Future<void> initNotifications() async {
+  tzdata.initializeTimeZones();
+  try { final info = await FlutterTimezone.getLocalTimezone(); tz.setLocalLocation(tz.getLocation(info.identifier)); } catch (_) {}
+  const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const settings = InitializationSettings(android: android);
+  await notifications.initialize(settings);
+  final androidPlugin = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await androidPlugin?.requestNotificationsPermission();
+}
+
+Future<void> syncReminder() async {
+  final n = app.store.settings['notif'];
+  if (n is! Map || n['on'] != true) {
+    for (var id = 7001; id <= 7008; id++) { await notifications.cancel(id); }
+    return;
+  }
+  final h = (n['h'] as num?)?.toInt() ?? 20;
+  final m = (n['m'] as num?)?.toInt() ?? 0;
+  final days = (n['d'] as List? ?? [1,2,3,4,5,6,7]).map((e) => (e as num).toInt()).toSet();
+  for (var id = 7001; id <= 7008; id++) { await notifications.cancel(id); }
+  for (var weekday = 1; weekday <= 7; weekday++) {
+    if (!days.contains(weekday)) continue;
+    var next = tz.TZDateTime.now(tz.local);
+    next = tz.TZDateTime(tz.local, next.year, next.month, next.day, h, m);
+    while (next.weekday != weekday || !next.isAfter(tz.TZDateTime.now(tz.local))) {
+      next = next.add(const Duration(days: 1));
+    }
+    await notifications.zonedSchedule(
+      7001 + weekday,
+      'Пора повторить слова',
+      'Несколько минут практики помогут сохранить серию.',
+      next,
+      const NotificationDetails(android: AndroidNotificationDetails(
+        'word_cards_reminders', 'Напоминания Word Cards',
+        channelDescription: 'Ежедневные напоминания о повторении слов',
+        importance: Importance.defaultImportance, priority: Priority.defaultPriority)),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
     );
   }
-  Widget library() => ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 100), children: [
-    const Text('YOUR LEARNING SPACE', style: TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
-    const SizedBox(height: 10), const Text('Build a sharper\nvocabulary.', style: TextStyle(fontSize: 32, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -1.2)),
-    const SizedBox(height: 18),
-    Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(22)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('TODAY’S MOMENTUM', style: TextStyle(color: Color(0xFFB7D7C3), fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
-      const SizedBox(height: 8), Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Text('$reviewedToday', style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w900)), const Padding(padding: EdgeInsets.only(bottom: 8, left: 7), child: Text('cards reviewed', style: TextStyle(color: Colors.white70))), const Spacer(), const Icon(Icons.local_fire_department, color: Color(0xFFFFC46B), size: 28)]),
-      const SizedBox(height: 12), ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: (reviewedToday / 15).clamp(0, 1), minHeight: 7, backgroundColor: Colors.white24, color: const Color(0xFF9ED9AE))),
-      const SizedBox(height: 7), const Text('Daily target · 15 cards', style: TextStyle(color: Colors.white60, fontSize: 11)),
-    ])),
-    const SizedBox(height: 22), Row(children: [const Text('Your decks', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const Spacer(), Text(total.toString() + ' cards', style: const TextStyle(color: Colors.grey, fontSize: 12))]),
-    const SizedBox(height: 10),
-    ...decks.map((d) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Material(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(18), child: InkWell(borderRadius: BorderRadius.circular(18), onTap: () => openDeck(d), child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-      Container(width: 46, height: 46, decoration: BoxDecoration(color: pale, borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.style_rounded, color: green)),
-      const SizedBox(width: 13), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(d.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)), const SizedBox(height: 4), Text(d.description.isEmpty ? 'Tap to open this deck' : d.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.grey, fontSize: 12))])),
-      Text(d.cards.length.toString() + ' cards', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)), const SizedBox(width: 5), const Icon(Icons.chevron_right, color: Colors.grey)
-    ])))))),
-  ]);
-  Widget reviewTab() => ListView(padding: const EdgeInsets.all(20), children: [
-    const Text('SMART REVIEW', style: TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
-    const SizedBox(height: 10), const Text('Remember more.\nRevise less.', style: TextStyle(fontSize: 31, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -1)),
-    const SizedBox(height: 18), Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: pale, borderRadius: BorderRadius.circular(22)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Icon(Icons.bolt, color: green, size: 28), const SizedBox(height: 10), Text(due.toString(), style: const TextStyle(fontSize: 43, fontWeight: FontWeight.w900, color: ink)), const Text('cards ready to review', style: TextStyle(color: ink, fontWeight: FontWeight.w700)), const SizedBox(height: 16),
-      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: due == 0 ? null : review, icon: const Icon(Icons.play_arrow), label: const Text('Start review'), style: FilledButton.styleFrom(backgroundColor: green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 15))))
-    ])),
-    const SizedBox(height: 20), const Text('A simple learning loop', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-    info(Icons.visibility_outlined, 'Recall first', 'Try to remember the meaning before revealing it.'),
-    info(Icons.tune_rounded, 'Rate honestly', 'Choose Again, Hard, Good or Easy.'),
-    info(Icons.calendar_month_outlined, 'Smart intervals', 'Cards return when they are due.'),
-  ]);
-  Widget insights() => ListView(padding: const EdgeInsets.all(20), children: [
-    const Text('YOUR PROGRESS', style: TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
-    const SizedBox(height: 10), const Text('Small steps.\nReal progress.', style: TextStyle(fontSize: 31, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -1)),
-    const SizedBox(height: 18), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.45, children: [stat(total.toString(), 'Total cards', Icons.style_outlined), stat(decks.length.toString(), 'Decks created', Icons.folder_open_outlined), stat(reviewedToday.toString(), 'Reviewed today', Icons.check_circle_outline), stat(due.toString(), 'Waiting review', Icons.schedule_outlined)]),
-    const SizedBox(height: 20), Card(child: Padding(padding: const EdgeInsets.all(18), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('A useful rule', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)), SizedBox(height: 8), Text('Short, consistent review sessions usually beat occasional long study sessions. Add a few cards, then return tomorrow.', style: TextStyle(height: 1.5))])))
-  ]);
-  Widget stat(String value, String label, IconData icon) => Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(18)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(icon, color: green), const Spacer(), Text(value, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)), Text(label, style: const TextStyle(color: Colors.grey, fontSize: 11))]));
-  Widget info(IconData icon, String title, String subtitle) => Padding(padding: const EdgeInsets.only(top: 14), child: Row(children: [Container(width: 42, height: 42, decoration: BoxDecoration(color: pale, borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: green)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.w800)), Text(subtitle, style: const TextStyle(color: Colors.grey, fontSize: 12))]))]));
 }
 
-class DeckPage extends StatefulWidget {
-  const DeckPage({super.key, required this.deck, required this.onChanged});
-  final Deck deck; final Future<void> Function() onChanged;
-  @override State<DeckPage> createState() => _DeckPageState();
-}
-class _DeckPageState extends State<DeckPage> {
-  Future<void> edit([Flashcard? card]) async {
-    final word = TextEditingController(text: card?.word ?? ''), meaning = TextEditingController(text: card?.meaning ?? ''), example = TextEditingController(text: card?.example ?? '');
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(card == null ? 'Add a card' : 'Edit card'), content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: word, decoration: const InputDecoration(labelText: 'Word or question')), TextField(controller: meaning, decoration: const InputDecoration(labelText: 'Meaning or answer')), TextField(controller: example, decoration: const InputDecoration(labelText: 'Example (optional)'))])), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save'))]));
-    if (ok == true && word.text.trim().isNotEmpty && meaning.text.trim().isNotEmpty) {
-      setState(() { if (card == null) { widget.deck.cards.add(Flashcard(DateTime.now().microsecondsSinceEpoch.toString(), word.text.trim(), meaning.text.trim(), example: example.text.trim())); } else { card.word = word.text.trim(); card.meaning = meaning.text.trim(); card.example = example.text.trim(); } });
-      await widget.onChanged();
-    }
-    word.dispose(); meaning.dispose(); example.dispose();
-  }
-  @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.deck.name), actions: [PopupMenuButton<String>(onSelected: (v) async {
-      if (v == 'rename') { final c = TextEditingController(text: widget.deck.name); final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Rename deck'), content: TextField(controller: c), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save'))])); if (ok == true && c.text.trim().isNotEmpty) { setState(() => widget.deck.name = c.text.trim()); await widget.onChanged(); } c.dispose(); }
-    }, itemBuilder: (_) => const [PopupMenuItem(value: 'rename', child: Text('Rename deck'))])]),
-    floatingActionButton: FloatingActionButton.extended(onPressed: () => edit(), backgroundColor: green, foregroundColor: Colors.white, icon: const Icon(Icons.add), label: const Text('Add card')),
-    body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 100), children: [
-      Text(widget.deck.description, style: const TextStyle(color: Colors.grey)), const SizedBox(height: 16), Text(widget.deck.cards.length.toString() + ' cards · tap a card to edit', style: const TextStyle(fontWeight: FontWeight.w800)),
-      const SizedBox(height: 10), ...widget.deck.cards.map((c) => Card(margin: const EdgeInsets.only(bottom: 9), child: ListTile(onTap: () => edit(c), title: Text(c.word, style: const TextStyle(fontWeight: FontWeight.w900)), subtitle: Text(c.meaning, maxLines: 2, overflow: TextOverflow.ellipsis), trailing: PopupMenuButton<String>(onSelected: (v) async { if (v == 'edit') edit(c); if (v == 'delete') { setState(() => widget.deck.cards.remove(c)); await widget.onChanged(); } }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'delete', child: Text('Delete'))]))))
-    ])
-  );
+Future<bool> askConfirm(BuildContext context, String title, String message) async {
+  return (await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+    title: Text(title), content: Text(message),
+    actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Подтвердить'))],
+  ))) ?? false;
 }
 
-class ReviewPage extends StatefulWidget {
-  const ReviewPage({super.key, required this.cards, required this.onRate});
-  final List<Flashcard> cards; final Future<void> Function(Flashcard, int) onRate;
-  @override State<ReviewPage> createState() => _ReviewPageState();
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await app.load();
+  await initNotifications();
+  runApp(const WordCardsApp());
 }
-class _ReviewPageState extends State<ReviewPage> {
-  int index = 0; bool revealed = false, saving = false;
+
+class WordCardsApp extends StatelessWidget {
+  const WordCardsApp({super.key});
+  @override Widget build(BuildContext context) => AnimatedBuilder(animation: app, builder: (context, _) {
+    final s = app.store.settings;
+    final seed = palette[s['accent'] ?? 'blue'] ?? palette['blue']!;
+    final light = ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light), scaffoldBackgroundColor: const Color(0xFFF3F4FB), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF3F4FB), elevation: 0));
+    final dark = ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark), scaffoldBackgroundColor: const Color(0xFF0A092D), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0A092D), elevation: 0));
+    final mode = s['theme'] == 'light' ? ThemeMode.light : s['theme'] == 'auto' ? ThemeMode.system : ThemeMode.dark;
+    final scale = s['fs'] == 'sm' ? .92 : s['fs'] == 'lg' ? 1.12 : 1.0;
+    return MaterialApp(debugShowCheckedModeBanner: false, title: 'Word Cards', theme: light, darkTheme: dark, themeMode: mode, builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child ?? const SizedBox()), home: const HomeShell());
+  });
+}
+
+class HomeShell extends StatefulWidget { const HomeShell({super.key}); @override State<HomeShell> createState()=>_HomeShellState(); }
+class _HomeShellState extends State<HomeShell> {
+  int tab=0;
   @override Widget build(BuildContext context) {
-    final done = index >= widget.cards.length;
-    return Scaffold(appBar: AppBar(title: const Text('Review session')), body: Padding(padding: const EdgeInsets.all(20), child: done
-      ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.celebration_rounded, color: green, size: 60), const SizedBox(height: 14), const Text('Session complete!', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)), const SizedBox(height: 8), Text('You reviewed ' + index.toString() + ' cards.'), const SizedBox(height: 20), FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))]))
-      : Column(children: [
-        Row(children: [Text('CARD ' + (index + 1).toString() + ' OF ' + widget.cards.length.toString(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: green)), const Spacer(), Text(((index / widget.cards.length) * 100).round().toString() + '%')]),
-        const SizedBox(height: 10), LinearProgressIndicator(value: index / widget.cards.length, color: green, backgroundColor: pale), const Spacer(),
-        Container(width: double.infinity, constraints: const BoxConstraints(minHeight: 280), padding: const EdgeInsets.all(25), decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(26), border: Border.all(color: green.withValues(alpha: 0.18))), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(revealed ? 'MEANING' : 'WORD / QUESTION', style: const TextStyle(color: green, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)), const SizedBox(height: 24),
-          Text(revealed ? widget.cards[index].meaning : widget.cards[index].word, textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, height: 1.2)),
-          if (revealed && widget.cards[index].example.isNotEmpty) ...[const SizedBox(height: 18), Text(widget.cards[index].example, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic))],
-          const SizedBox(height: 24), if (!revealed) OutlinedButton.icon(onPressed: () => setState(() => revealed = true), icon: const Icon(Icons.visibility_outlined), label: const Text('Reveal answer'))
-        ])),
-        const Spacer(), if (revealed) ...[const Text('How well did you remember?', style: TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 12), Row(children: [rate('Again', 1, const Color(0xFFB94C4C)), rate('Hard', 3, const Color(0xFFB47A36)), rate('Good', 4, green), rate('Easy', 5, const Color(0xFF3979A8))])], const SizedBox(height: 10)
-      ])
-    ));
+    if (!app.ready) return const Scaffold(body: Center(child:CircularProgressIndicator()));
+    return Scaffold(
+      body: IndexedStack(index:tab, children:[LibraryPage(onSettings:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const SettingsPage())), onStats:()=>setState(()=>tab=2)), const LevelsPage(), const StatsPage()]),
+      floatingActionButton: tab==0 ? FloatingActionButton(onPressed:()=>createDeck(context), child:const Icon(Icons.add)) : null,
+      bottomNavigationBar: NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [
+        NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Колоды'),
+        NavigationDestination(icon:Icon(Icons.layers_outlined),label:'Уровни'),
+        NavigationDestination(icon:Icon(Icons.insights_outlined),label:'Статистика')]),
+    );
   }
-  Widget rate(String label, int score, Color color) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: FilledButton(onPressed: saving ? null : () async { setState(() => saving = true); await widget.onRate(widget.cards[index], score); if (mounted) setState(() { index++; revealed = false; saving = false; }); }, style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)), child: Text(label, style: const TextStyle(fontSize: 11)))));
+}
+
+Future<void> createDeck(BuildContext context) async {
+  final name=TextEditingController();
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Новая колода'),content:TextField(controller:name,autofocus:true,decoration:const InputDecoration(labelText:'Название колоды')),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Создать'))]));
+  if(ok==true&&name.text.trim().isNotEmpty){app.store.decks.insert(0,WordDeck(id:uid(),name:name.text.trim()));await app.save();}
+  name.dispose();
+}
+
+void launchStudy(BuildContext context, List<WordCard> cards, {WordDeck? deck, String mode='all'}) {
+  if(cards.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Нет карточек для занятия')));return;}
+  final list=cards.toList();
+  if(app.store.settings['shuffle']!=false)list.shuffle();
+  Navigator.push(context,MaterialPageRoute(builder:(_)=>StudyPage(cards:list,deck:deck,mode:mode)));
+}
+
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({super.key,required this.onSettings,required this.onStats});
+  final VoidCallback onSettings,onStats;
+  @override State<LibraryPage> createState()=>_LibraryPageState();
+}
+class _LibraryPageState extends State<LibraryPage>{String query='';
+ @override Widget build(BuildContext context)=>AnimatedBuilder(animation:app,builder:(context,_) {
+  final log=app.logFor(),done=(log['k'] as int)+(log['d'] as int),goal=(app.store.settings['goal'] as num?)?.toInt()??20;
+  final matches=<({WordDeck deck,WordCard card})>[];
+  if(query.trim().isNotEmpty){for(final d in app.store.decks){for(final c in d.cards){if(c.en.toLowerCase().contains(query.toLowerCase())||c.tr.toLowerCase().contains(query.toLowerCase()))matches.add((deck:d,card:c));}}}
+  return SafeArea(child:CustomScrollView(slivers:[
+   SliverPadding(padding:const EdgeInsets.fromLTRB(18,12,18,10),sliver:SliverToBoxAdapter(child:Row(children:[const Expanded(child:Text('Библиотека',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900))),IconButton(onPressed:onStats,icon:const Icon(Icons.insights)),IconButton(onPressed:onSettings,icon:const Icon(Icons.settings))]))),
+   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:18),sliver:SliverToBoxAdapter(child:Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(colors:[palette[app.store.settings['accent']??'blue']!,const Color(0xFF1B1450)]),borderRadius:BorderRadius.circular(24)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('СЕГОДНЯ',style:TextStyle(color:Colors.white70)),Text('$done / $goal',style:const TextStyle(color:Colors.white,fontSize:38,fontWeight:FontWeight.w900)),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:(done/goal).clamp(0,1).toDouble(),minHeight:7,backgroundColor:Colors.white24,color:Colors.white)),const SizedBox(height:9),Text('К повторению: ${app.dueCount}  ·  Серия: ${app.streak} дней',style:const TextStyle(color:Colors.white70)),const SizedBox(height:10),FilledButton.tonal(onPressed:app.dueCount==0?null:()=>launchStudy(context,app.allCards.where(isDue).toList(),mode:'due'),child:const Text('Продолжить повторение'))])))),
+   SliverPadding(padding:const EdgeInsets.all(18),sliver:SliverToBoxAdapter(child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск по слову или переводу')))),
+   if(query.isNotEmpty)SliverList(delegate:SliverChildBuilderDelegate((c,i){final x=matches[i];return ListTile(title:Text(x.card.en),subtitle:Text('${x.card.tr} · ${x.deck.name}'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckPage(deck:x.deck))));},childCount:matches.length)),
+   if(query.isEmpty)SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,100),sliver:app.store.decks.isEmpty?const SliverToBoxAdapter(child:Padding(padding:EdgeInsets.all(35),child:Text('Колоды пока нет. Нажмите +, чтобы создать первую.',textAlign:TextAlign.center))):SliverGrid(delegate:SliverChildBuilderDelegate((c,i)=>_DeckTile(deck:app.store.decks[i]),childCount:app.store.decks.length),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.03))),
+   if(query.isEmpty&&app.hardCount>0)SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,30),sliver:SliverToBoxAdapter(child:OutlinedButton.icon(onPressed:()=>launchStudy(context,app.allCards.where((c)=>c.hard).toList(),mode:'hard'),icon:const Icon(Icons.flag),label:Text('Трудные слова (${app.hardCount})')))),
+  ]));
+ });
+}
+class _DeckTile extends StatelessWidget{const _DeckTile({required this.deck});final WordDeck deck;@override Widget build(BuildContext context){final p=deck.cards.isEmpty?0:deck.cards.where((c)=>c.st==1).length/deck.cards.length;return InkWell(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckPage(deck:deck))),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.style_rounded,size:28),const Spacer(),Text(deck.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),maxLines:2,overflow:TextOverflow.ellipsis),Text('${deck.cards.length} ${pluralCards(deck.cards.length)}',style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:8),LinearProgressIndicator(value:p)])));}}
+
+class DeckPage extends StatefulWidget{const DeckPage({super.key,required this.deck});final WordDeck deck;@override State<DeckPage> createState()=>_DeckPageState();}
+class _DeckPageState extends State<DeckPage>{String filter='all',level='',query='';String sort='orig';bool selecting=false;final selected=<String>{};
+ List<WordCard> get visible{var a=widget.deck.cards.where((c){if(query.isNotEmpty&&!c.en.toLowerCase().contains(query.toLowerCase())&&!c.tr.toLowerCase().contains(query.toLowerCase()))return false;if(level.isNotEmpty&&c.lvl!=level)return false;switch(filter){case'hard':return c.hard;case'new':return c.st==0;case'learn':return c.st==2;case'done':return c.st==1;}return true;}).toList();if(sort=='az')a.sort((x,y)=>x.en.toLowerCase().compareTo(y.en.toLowerCase()));if(sort=='hard')a.sort((x,y)=>(y.hard?1:0).compareTo(x.hard?1:0));return a;}
+ Future<void> editCard([WordCard? card])async{final en=TextEditingController(text:card?.en??''),tr=TextEditingController(text:card?.tr??''),ex=TextEditingController(text:card?.ex??''),note=TextEditingController(text:card?.note??'');String? image=card?.img,lv=card?.lvl;final ok=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,builder:(c)=>StatefulBuilder(builder:(c,set)=>Padding(padding:EdgeInsets.fromLTRB(18,18,18,MediaQuery.of(c).viewInsets.bottom+18),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(card==null?'Новая карточка':'Редактировать карточку',style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900)),TextField(controller:en,decoration:const InputDecoration(labelText:'Слово или фраза')),TextField(controller:tr,decoration:const InputDecoration(labelText:'Перевод')),TextField(controller:ex,maxLines:2,decoration:const InputDecoration(labelText:'Пример')),TextField(controller:note,maxLines:2,decoration:const InputDecoration(labelText:'Заметка')),DropdownButtonFormField<String?>(value:lv,decoration:const InputDecoration(labelText:'Уровень CEFR'),items:[const DropdownMenuItem<String?>(value:null,child:Text('Без уровня')),...levels.map((x)=>DropdownMenuItem<String?>(value:x,child:Text(x)))],onChanged:(v)=>set(()=>lv=v)),Row(children:[TextButton.icon(onPressed:()async{final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:80,maxWidth:1000);if(f!=null)set(()=>image=base64Encode(await f.readAsBytes()));},icon:const Icon(Icons.image),label:const Text('Фото')),if(image!=null)TextButton(onPressed:()=>set(()=>image=null),child:const Text('Удалить фото'))]),if(image!=null)ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.memory(base64Decode(image!.split(',').last),height:110,errorBuilder:(_,__,___)=>const SizedBox())),const SizedBox(height:10),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Сохранить'))])))));
+ if(ok==true&&en.text.trim().isNotEmpty&&tr.text.trim().isNotEmpty){if(card==null)widget.deck.cards.add(WordCard(id:uid(),en:en.text.trim(),tr:tr.text.trim(),ex:ex.text.trim(),note:note.text.trim(),img:image,lvl:lv));else{card.en=en.text.trim();card.tr=tr.text.trim();card.ex=ex.text.trim();card.note=note.text.trim();card.img=image;card.lvl=lv;}await app.save();}
+ en.dispose();tr.dispose();ex.dispose();note.dispose();if(mounted)setState((){});
+ }
+ Future<void> importWords()async{final ctl=TextEditingController();final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Импорт слов'),content:TextField(controller:ctl,maxLines:9,decoration:const InputDecoration(hintText:'apple — яблоко\nreliable — надёжный — A2')),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Импортировать'))]));if(ok==true){final have=widget.deck.cards.map((c)=>c.en.toLowerCase()).toSet();var added=0;for(final line in ctl.text.split(RegExp(r'\r?\n'))){final p=line.split(RegExp(r'\s+[—–-]\s+|\t|;')).map((x)=>x.trim()).toList();if(p.length<2||p[0].isEmpty||p[1].isEmpty||have.contains(p[0].toLowerCase()))continue;final lv=p.length>2&&levels.contains(p.last)?p.removeLast():null;widget.deck.cards.add(WordCard(id:uid(),en:p[0],tr:p[1],ex:p.length>2?p[2]:'',lvl:lv));have.add(p[0].toLowerCase());added++;}await app.save();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Добавлено: $added')));}ctl.dispose();if(mounted)setState((){});}
+ Future<void> bulkAction(String action)async{final ids=selected.toSet();if(action=='delete'){if(await askConfirm(context,'Удалить слова?','Будет удалено: ${ids.length}.'))widget.deck.cards.removeWhere((c)=>ids.contains(c.id));}else if(action=='level'){final l=await selectLevel(context);if(l!=null)for(final c in widget.deck.cards.where((c)=>ids.contains(c.id)))c.lvl=l;}else if(action=='move'){final target=await showModalBottomSheet<WordDeck>(context:context,builder:(c)=>ListView(children:app.store.decks.where((d)=>d.id!=widget.deck.id).map((d)=>ListTile(title:Text(d.name),onTap:()=>Navigator.pop(c,d))).toList()));if(target!=null){target.cards.addAll(widget.deck.cards.where((c)=>ids.contains(c.id)));widget.deck.cards.removeWhere((c)=>ids.contains(c.id));}}selected.clear();await app.save();if(mounted)setState((){});}
+ @override Widget build(BuildContext context)=>AnimatedBuilder(animation:app,builder:(context,_)=>Scaffold(appBar:AppBar(title:Text(widget.deck.name),actions:[PopupMenuButton<String>(onSelected:(v)async{if(v=='rename'){final t=TextEditingController(text:widget.deck.name);final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Переименовать'),content:TextField(controller:t),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Сохранить'))]));if(ok==true&&t.text.trim().isNotEmpty){widget.deck.name=t.text.trim();await app.save();setState((){});}t.dispose();}else if(v=='edit'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckEditorPage(deck:widget.deck)));setState((){});}else if(v=='import'){await importWords();}else if(v=='delete'&&await askConfirm(context,'Удалить колоду?','Будут удалены все ${widget.deck.cards.length} карточек.')){app.store.decks.remove(widget.deck);await app.save();if(context.mounted)Navigator.pop(context);}},itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('Переименовать')),PopupMenuItem(value:'edit',child:Text('Полный редактор колоды')),PopupMenuItem(value:'import',child:Text('Импорт слов')),PopupMenuItem(value:'delete',child:Text('Удалить колоду'))])]),floatingActionButton:FloatingActionButton.extended(onPressed:()=>editCard(),icon:const Icon(Icons.add),label:const Text('Добавить')),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Text('${widget.deck.cards.length} ${pluralCards(widget.deck.cards.length)} · выучено ${widget.deck.cards.isEmpty?0:(widget.deck.cards.where((c)=>c.st==1).length/widget.deck.cards.length*100).round()}%'),const SizedBox(height:8),
+  Wrap(spacing:7,runSpacing:7,children:[FilledButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck),child:const Text('Учить карточки')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards.where(isDue).toList(),deck:widget.deck,mode:'due'),child:Text('Повторение (${widget.deck.cards.where(isDue).length})')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck,mode:'test'),child:const Text('Тест')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck,mode:'write'),child:const Text('Напиши слово')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards.where((c)=>c.hard).toList(),deck:widget.deck,mode:'hard'),child:Text('Трудные (${widget.deck.cards.where((c)=>c.hard).length})')),OutlinedButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>MatchPage(deck:widget.deck))),child:const Text('Подбери пару')),OutlinedButton(onPressed:()=>showPortions(context,widget.deck),child:const Text('По порциям'))]),
+  const SizedBox(height:10),SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Слово первым')),ButtonSegment(value:true,label:Text('Перевод первым'))],selected:{widget.deck.rev},onSelectionChanged:(v)async{widget.deck.rev=v.first;await app.save();setState((){});}),
+  TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск в колоде')),
+  Wrap(spacing:5,children:[for(final f in ['all','hard','new','learn','done'])ChoiceChip(label:Text({'all':'Все','hard':'Трудные','new':'Не изучено','learn':'Изучается','done':'Выучено'}[f]!),selected:filter==f,onSelected:(_)=>setState(()=>filter=f)),ActionChip(label:Text(level.isEmpty?'Уровень':level),onPressed:()async{final v=await selectLevel(context,allowEmpty:true);if(v!=null)setState(()=>level=v);}),ActionChip(label:Text(sort=='orig'?'Как добавлено':sort=='az'?'По алфавиту':'Сначала трудные'),onPressed:()=>setState(()=>sort=sort=='orig'?'az':sort=='az'?'hard':'orig'))]),
+  Row(children:[const Text('Слова',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),const Spacer(),TextButton(onPressed:()=>setState(()=>selecting=!selecting),child:Text(selecting?'Готово':'Выбрать'))]),
+  if(selecting)Wrap(spacing:8,children:[TextButton(onPressed:()=>setState(()=>selected.addAll(visible.map((c)=>c.id))),child:const Text('Выбрать все')),TextButton(onPressed:()=>bulkAction('level'),child:const Text('Уровень')),TextButton(onPressed:()=>bulkAction('move'),child:const Text('Переместить')),TextButton(onPressed:()=>bulkAction('delete'),child:const Text('Удалить'))]),
+  if(visible.isEmpty)const Padding(padding:EdgeInsets.all(28),child:Text('Слова не найдены.',textAlign:TextAlign.center)),
+  for(final c in visible)Card(child:ListTile(onLongPress:()=>setState(()=>selected.add(c.id)),onTap:()=>selecting?setState(()=>selected.contains(c.id)?selected.remove(c.id):selected.add(c.id)):showCardMenu(context,c,widget.deck,editCard,()=>setState((){})),leading:selecting?Checkbox(value:selected.contains(c.id),onChanged:(v)=>setState(()=>v==true?selected.add(c.id):selected.remove(c.id))):Icon(c.st==1?Icons.check_circle:c.st==2?Icons.error_outline:Icons.circle_outlined,color:c.st==1?Colors.green:c.st==2?Colors.orange:null),title:Text(c.en,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${c.tr}${c.lvl==null?'':' · ${c.lvl}'}${c.hard?' · трудное':''}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(onPressed:()=>speak(c.en),icon:const Icon(Icons.volume_up))))
+ ])));
+}
+
+Future<void> showPortions(BuildContext context, WordDeck deck) async {
+  final choice = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(child: ListView(shrinkWrap: true, children: [
+    const ListTile(title: Text('По порциям', style: TextStyle(fontWeight: FontWeight.w900))),
+    ListTile(title: const Text('20 новых слов'), subtitle: Text('Не изучено: ${deck.cards.where((x) => x.st == 0).length}'), onTap: () => Navigator.pop(c, 'new')),
+    for (var start = 0; start < deck.cards.length; start += 50) ListTile(title: Text('Слова ${start + 1}–${min(start + 50, deck.cards.length)}'), onTap: () => Navigator.pop(c, '$start')),
+  ])));
+  if (choice == null) return;
+  final cards = choice == 'new' ? deck.cards.where((c) => c.st == 0).take(20).toList() : deck.cards.skip(int.parse(choice)).take(50).toList();
+  if (context.mounted) launchStudy(context, cards, deck: deck);
+}
+
+Future<String?> selectLevel(BuildContext context,{bool allowEmpty=false})=>showModalBottomSheet<String>(context:context,builder:(c)=>ListView(shrinkWrap:true,children:[if(allowEmpty)ListTile(title:const Text('Все уровни'),onTap:()=>Navigator.pop(c,'')),for(final l in levels)ListTile(title:Text(l),onTap:()=>Navigator.pop(c,l))]));
+Future<void> showCardMenu(BuildContext context,WordCard card,WordDeck deck,Future<void> Function(WordCard?) edit,VoidCallback refresh)async{final a=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:Wrap(children:[ListTile(title:Text(card.en,style:const TextStyle(fontWeight:FontWeight.w900))),ListTile(leading:const Icon(Icons.volume_up),title:const Text('Озвучить'),onTap:()=>Navigator.pop(c,'speak')),ListTile(leading:const Icon(Icons.flag),title:Text(card.hard?'Снять отметку «трудное»':'Отметить трудным'),onTap:()=>Navigator.pop(c,'hard')),ListTile(leading:const Icon(Icons.layers),title:const Text('Изменить уровень'),onTap:()=>Navigator.pop(c,'level')),ListTile(leading:const Icon(Icons.edit),title:const Text('Редактировать'),onTap:()=>Navigator.pop(c,'edit')),ListTile(leading:const Icon(Icons.delete_outline),title:const Text('Удалить'),onTap:()=>Navigator.pop(c,'delete'))])));if(a=='speak')speak(card.en);if(a=='hard'){card.hard=!card.hard;await app.save();refresh();}if(a=='level'){final l=await selectLevel(context,allowEmpty:true);if(l!=null){card.lvl=l.isEmpty?null:l;await app.save();refresh();}}if(a=='edit'){await edit(card);refresh();}if(a=='delete'&&await askConfirm(context,'Удалить карточку?','${card.en} — ${card.tr}')){deck.cards.remove(card);await app.save();refresh();}}
+
+class DeckEditorPage extends StatefulWidget{const DeckEditorPage({super.key,required this.deck});final WordDeck deck;@override State<DeckEditorPage> createState()=>_DeckEditorPageState();}
+class _DeckEditorPageState extends State<DeckEditorPage>{late TextEditingController name;late List<_EditRow> rows;@override void initState(){super.initState();name=TextEditingController(text:widget.deck.name);rows=widget.deck.cards.map((c)=>_EditRow.from(c)).toList();} @override void dispose(){name.dispose();for(final r in rows)r.dispose();super.dispose();}
+ Future<void> addRow()async{setState(()=>rows.insert(0,_EditRow()));}
+ Future<void> saveAll()async{if(name.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Введите название колоды')));return;}final next=<WordCard>[];for(final r in rows){final en=r.en.text.trim(),tr=r.tr.text.trim();if(en.isEmpty||tr.isEmpty)continue;final c=r.original??WordCard(id:uid());c.en=en;c.tr=tr;c.ex=r.ex.text.trim();c.note=r.note.text.trim();c.img=r.image;c.lvl=r.level;next.add(c);}widget.deck.name=name.text.trim();widget.deck.cards=next;await app.save();if(mounted)Navigator.pop(context);}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Редактировать колоду'),leading:IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back)),actions:[IconButton(onPressed:addRow,icon:const Icon(Icons.add)),TextButton(onPressed:saveAll,child:const Text('Сохранить'))]),body:ListView(padding:const EdgeInsets.all(16),children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Название колоды')),Text('Слова (${rows.length})',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),for(final r in rows)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Row(children:[Expanded(child:Text(r.original?.en??'Новое слово',style:const TextStyle(fontWeight:FontWeight.w800))),PopupMenuButton<String>(onSelected:(v)async{if(v=='level'){final l=await selectLevel(context,allowEmpty:true);if(l!=null)setState(()=>r.level=l.isEmpty?null:l);}if(v=='photo'){final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:80,maxWidth:1000);if(f!=null)setState(()=>r.image=base64Encode(await f.readAsBytes()));}if(v=='removePhoto')setState(()=>r.image=null);if(v=='delete')setState(()=>rows.remove(r));},itemBuilder:(_)=>[const PopupMenuItem(value:'level',child:Text('Уровень')),const PopupMenuItem(value:'photo',child:Text('Добавить фото')),if(r.image!=null)const PopupMenuItem(value:'removePhoto',child:Text('Убрать фото')),const PopupMenuItem(value:'delete',child:Text('Удалить слово'))])]),TextField(controller:r.en,decoration:const InputDecoration(labelText:'Слово')),TextField(controller:r.tr,decoration:const InputDecoration(labelText:'Перевод')),TextField(controller:r.ex,decoration:const InputDecoration(labelText:'Пример')),TextField(controller:r.note,decoration:const InputDecoration(labelText:'Заметка')),if(r.level!=null)Align(alignment:Alignment.centerLeft,child:Chip(label:Text(r.level!))),if(r.image!=null)Image.memory(base64Decode(r.image!.split(',').last),height:90)])))]));}
+class _EditRow{_EditRow({this.original}):en=TextEditingController(text:original?.en??''),tr=TextEditingController(text:original?.tr??''),ex=TextEditingController(text:original?.ex??''),note=TextEditingController(text:original?.note??''),image=original?.img,level=original?.lvl;factory _EditRow.from(WordCard c)=>_EditRow(original:c);final WordCard? original;final TextEditingController en,tr,ex,note;String? image,level;void dispose(){en.dispose();tr.dispose();ex.dispose();note.dispose();}}
+
+class StudyPage extends StatefulWidget{const StudyPage({super.key,required this.cards,this.deck,required this.mode});final List<WordCard> cards;final WordDeck? deck;final String mode;@override State<StudyPage> createState()=>_StudyPageState();}
+class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool flipped=false;String answerText='';bool? checked;List<String> options=[];int? picked;final history=<({WordCard card,Map<String,dynamic> old,bool known,String date,String? given})>[];final results=<({String id,bool known,String? given})>[];WordCard get card=>widget.cards[index];bool get reverse=>widget.deck?.rev??false;String get front=>reverse?card.tr:card.en;String get back=>reverse?card.en:card.tr;
+ @override void initState(){super.initState();if(widget.mode=='test')_makeOptions();if(app.store.settings['auto']==true&&widget.mode!='test'&&widget.mode!='write'&&widget.cards.isNotEmpty)WidgetsBinding.instance.addPostFrameCallback((_)=>speak(widget.cards.first.en));}
+ void _makeOptions(){final vals=app.allCards.map((c)=>reverse?c.en:c.tr).where((x)=>x!=back).toSet().toList()..shuffle();options=[...vals.take(3),back]..shuffle();picked=null;}
+ Future<void> _grade(bool yes,{String? given})async{final c=card;history.add((card:c,old:Map<String,dynamic>.from(c.toJson()),known:yes,date:dayKey(),given:given));results.add((id:c.id,known:yes,given:given));await app.grade(c,yes);if(yes)known++;else wrong++;if(!mounted)return;setState((){index++;flipped=false;checked=null;answerText='';picked=null;});if(index<widget.cards.length&&widget.mode=='test')_makeOptions();if(index<widget.cards.length&&app.store.settings['auto']==true&&widget.mode!='test'&&widget.mode!='write')speak(widget.cards[index].en);}
+ Future<void> _undo()async{if(history.isEmpty||index==0)return;final h=history.removeLast();results.removeLast();await app.undoGrade(h.card,h.old,h.known,h.date);if(h.known)known--;else wrong--;if(!mounted)return;setState((){index--;flipped=false;checked=null;answerText='';});if(widget.mode=='test')_makeOptions();}
+ String _norm(String s)=>s.toLowerCase().replaceAll(RegExp(r'\s+'),' ').trim();
+ bool _matches(String s)=>card.en.split(RegExp(r'[/,;]')).any((x)=>_norm(x)==_norm(s))||_norm(card.en)==_norm(s);
+ @override Widget build(BuildContext context){final finished=index>=widget.cards.length;return Scaffold(appBar:AppBar(title:Text(finished?'Результат':'${index+1} / ${widget.cards.length}'),leading:IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),actions:[if(!finished&&history.isNotEmpty)IconButton(onPressed:_undo,icon:const Icon(Icons.undo))]),body:finished?_result():Padding(padding:const EdgeInsets.all(18),child:Column(children:[LinearProgressIndicator(value:index/widget.cards.length),const SizedBox(height:20),Expanded(child:widget.mode=='test'?_testBody():widget.mode=='write'?_writeBody():_flashBody()),if(widget.mode=='all'||widget.mode=='due'||widget.mode=='hard')Row(children:[Expanded(child:FilledButton(onPressed:()=>_grade(false),style:FilledButton.styleFrom(backgroundColor:Colors.deepOrange),child:const Text('Не знаю'))),const SizedBox(width:12),Expanded(child:FilledButton(onPressed:()=>_grade(true),style:FilledButton.styleFrom(backgroundColor:Colors.green),child:const Text('Знаю')))])])));}
+ Widget _flashBody()=>GestureDetector(onTap:()=>setState(()=>flipped=!flipped),onHorizontalDragEnd:(d){final v=d.primaryVelocity??0;if(v.abs()>150)_grade(v>0);},child:AnimatedContainer(duration:const Duration(milliseconds:350),width:double.infinity,padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:flipped?const Color(0xFF212243):const Color(0xFF2E3856),borderRadius:BorderRadius.circular(28)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Text(flipped?'ПЕРЕВОД':'СЛОВО / ФРАЗА',style:const TextStyle(color:Colors.white60)),const SizedBox(height:28),Text(flipped?back:front,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white,fontSize:34,fontWeight:FontWeight.w800)),if(flipped&&card.img!=null)Padding(padding:const EdgeInsets.all(12),child:Image.memory(base64Decode(card.img!.split(',').last),height:130,errorBuilder:(_,__,___)=>const SizedBox())),if(flipped&&card.ex.isNotEmpty)Text(card.ex,style:const TextStyle(color:Colors.white70,fontStyle:FontStyle.italic)),if(flipped&&card.note.isNotEmpty)Text(card.note,style:const TextStyle(color:Colors.white70)),if(card.lvl!=null)Chip(label:Text(card.lvl!)),IconButton(onPressed:()=>speak(card.en),icon:const Icon(Icons.volume_up,color:Colors.white)),const Text('Нажмите, чтобы перевернуть',style:TextStyle(color:Colors.white54))])));
+ Widget _testBody()=>ListView(children:[const SizedBox(height:25),Text(front,textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:18),for(var i=0;i<options.length;i++)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton(style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(15),side:BorderSide(color:picked==i?Theme.of(context).colorScheme.primary:Colors.transparent)),onPressed:picked!=null?null:()=>setState(()=>picked=i),child:Text(options[i]))),if(picked!=null)Column(children:[Text(options[picked!]==back?'Верно':'Правильный ответ: $back'),FilledButton(onPressed:()=>_grade(options[picked!]==back,given:options[picked!]==back?null:options[picked!]),child:const Text('Дальше'))])]);
+ Widget _writeBody()=>ListView(children:[const SizedBox(height:25),const Text('Напишите по-английски',textAlign:TextAlign.center),const SizedBox(height:12),Text(card.tr,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900),textAlign:TextAlign.center),TextField(onChanged:(v)=>answerText=v,decoration:const InputDecoration(hintText:'Ваш ответ'),onSubmitted:(_)=>_checkWrite()),if(checked==null)FilledButton(onPressed:_checkWrite,child:const Text('Проверить'))else Column(children:[Text(checked!?'Верно':'Правильно: ${card.en}'),FilledButton(onPressed:()=>_grade(checked!,given:checked!?null:answerText),child:const Text('Дальше'))])]);
+ void _checkWrite(){final ok=_matches(answerText);setState(()=>checked=ok);speak(card.en);}
+ Widget _result(){final wrongResults=results.where((r)=>!r.known).toList();final total=known+wrong;final pct=total==0?0:(known/total*100).round();return ListView(padding:const EdgeInsets.all(22),children:[const Icon(Icons.celebration,size:64,color:Colors.green),const Text('Сессия завершена',textAlign:TextAlign.center,style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),Text('$known знаю · $wrong ошибок · $pct%',textAlign:TextAlign.center,style:const TextStyle(fontSize:20)),const SizedBox(height:20),if(wrongResults.isNotEmpty)const Text('Ошибки',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),for(final r in wrongResults)ListTile(title:Text(app.card(r.id)?.en??''),subtitle:Text('${app.card(r.id)?.tr??''}${r.given==null?'':' · Ответ: ${r.given}'}')),if(wrongResults.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,wrongResults.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck),child:Text('Повторить ошибки (${wrongResults.length})')),if(widget.mode=='test')OutlinedButton(onPressed:()=>launchStudy(context,results.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck,mode:'write'),child:const Text('Теперь напиши слово')),OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово'))]);}
+}
+
+class LevelsPage extends StatelessWidget{const LevelsPage({super.key});@override Widget build(BuildContext context){final all=app.allCards;return Scaffold(appBar:AppBar(title:const Text('Уровни')),body:ListView(children:[Padding(padding:const EdgeInsets.all(16),child:Text('Изучайте карточки по уровню CEFR из всех колод.')),for(final l in levels)Builder(builder:(context){final cards=all.where((c)=>c.lvl==l).toList();return ListTile(title:Text(l,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${cards.length} ${pluralCards(cards.length)}'),trailing:const Icon(Icons.chevron_right),enabled:cards.isNotEmpty,onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>LevelDetailPage(level:l,cards:cards))));})]));}}
+class LevelDetailPage extends StatelessWidget{const LevelDetailPage({super.key,required this.level,required this.cards});final String level;final List<WordCard> cards;@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(level)),body:ListView(padding:const EdgeInsets.all(16),children:[for(final mode in ['all','test','write'])ListTile(title:Text({'all':'Карточки','test':'Тест','write':'Напиши слово'}[mode]!),onTap:()=>launchStudy(context,cards,mode:mode)),const Divider(),for(final c in cards)ListTile(title:Text(c.en),subtitle:Text(c.tr))]));}
+
+class MatchPage extends StatefulWidget{const MatchPage({super.key,required this.deck});final WordDeck deck;@override State<MatchPage> createState()=>_MatchPageState();}
+class _MatchPageState extends State<MatchPage>{int pairs=6,penalty=2;String pool='all',mode='norm';bool markHard=false,paused=false,over=false;List<WordCard> source=[],rounds=[],current=[];List<_PairTile> tiles=[];int round=0,matched=0,errors=0,selected=-1;int elapsedPenalty=0;DateTime started=DateTime.now(),pauseAt=DateTime.now();Timer? timer;int seconds=0;Map<String,int> mistakes={};
+ @override void initState(){super.initState();final s=app.store.settings['mm'];if(s is Map){pairs=(s['n'] as num?)?.toInt()??6;penalty=(s['pen'] as num?)?.toInt()??2;pool=(s['p']??'all').toString();mode=(s['m']??'norm').toString();markHard=s['h']==1;} }
+ @override void dispose(){timer?.cancel();super.dispose();}
+ void _start(){source=widget.deck.cards.where((c)=>pool=='hard'?c.hard:pool=='new'?c.st==0:pool=='weak'?c.bad>0:true).toList()..shuffle();if(source.length<2){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('В выбранном наборе меньше двух слов')));return;}rounds=[];if(mode=='norm'){for(var i=0;i<source.length;i+=pairs){rounds.add(source.skip(i).take(pairs).toList());}if(rounds.length>1&&rounds.last.length<2){rounds[rounds.length-2].addAll(rounds.removeLast());}}round=0;matched=0;errors=0;elapsedPenalty=0;mistakes={};seconds=0;started=DateTime.now();over=false;paused=false;_newRound();timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:100),(_){if(!paused&&!over&&mounted)setState(()=>seconds=DateTime.now().difference(started).inSeconds+elapsedPenalty);if(mode=='min'&&DateTime.now().difference(started).inSeconds>=60){_finish();}});setState(()=>over=false);}
+ void _newRound(){if(mode=='min'){source.shuffle();current=source.take(min(pairs,source.length)).toList();}else{current=rounds[round];}tiles=[];for(final c in current){tiles.add(_PairTile(c.id,c.en,true));tiles.add(_PairTile(c.id,c.tr,false));}tiles.shuffle();selected=-1;}
+ void _finish(){if(over)return;over=true;timer?.cancel();final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;if(mode=='min'){final old=widget.deck.bestMin;if(old==null||matched>old)widget.deck.bestMin=matched;}else if(rounds.length==1||round==rounds.length-1){final key=pairs.toString();final old=widget.deck.bestT[key];if(old==null||elapsed<old)widget.deck.bestT[key]=elapsed;}app.save();if(mounted)setState((){});}
+ void _choose(int i){if(paused||over||tiles[i].gone||selected==i)return;if(selected<0){setState(()=>selected=i);return;}final a=tiles[selected],b=tiles[i];if(a.id==b.id&&a.english!=b.english){setState((){a.gone=true;b.gone=true;matched++;selected=-1;});if(app.store.settings['msnd']!=false)speak(app.card(a.id)?.en??'');if(tiles.every((x)=>x.gone)){if(mode=='min'){_newRound();setState((){});}else if(round==rounds.length-1){_finish();}else{_finishRound();}}}else{errors++;elapsedPenalty+=penalty;mistakes[a.id]=(mistakes[a.id]??0)+1;mistakes[b.id]=(mistakes[b.id]??0)+1;for(final id in [a.id,b.id]){final c=app.card(id);if(c!=null){c.bad++;if(markHard)c.hard=true;}}if(app.store.settings['vib']!=false)Vibration.vibrate(duration:60);final old=selected;setState(()=>selected=-1);Future.delayed(const Duration(milliseconds:450),(){if(mounted)setState((){selected=-1;});});app.save();}}
+ void _finishRound(){final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;final old=widget.deck.bestT[pairs.toString()];if(rounds.length==1||round==rounds.length-1){if(old==null||elapsed<old)widget.deck.bestT[pairs.toString()]=elapsed;_finish();}else{showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text('Раунд ${round+1} завершён'),content:Text('Время: ${(elapsed/1000).toStringAsFixed(2)} с · ошибок: $errors'),actions:[FilledButton(onPressed:(){Navigator.pop(c);setState((){round++;_newRound();});},child:const Text('Следующий раунд'))]));}}
+ @override Widget build(BuildContext context) {
+   return Scaffold(
+     appBar: AppBar(
+       title: const Text('Подбери пару'),
+       actions: [
+         if (!over && tiles.isNotEmpty) IconButton(
+           onPressed: () => setState(() {
+             if (!paused) { pauseAt = DateTime.now(); paused = true; }
+             else { started = started.add(DateTime.now().difference(pauseAt)); paused = false; }
+           }),
+           icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+         ),
+         if (!over && tiles.isNotEmpty) IconButton(onPressed: _start, icon: const Icon(Icons.refresh)),
+       ],
+     ),
+     body: over ? _results() : tiles.isEmpty ? _setupView() : paused ? Center(
+       child: Column(mainAxisSize: MainAxisSize.min, children: [
+         const Text('Пауза', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+         FilledButton(onPressed: () => setState(() {
+           started = started.add(DateTime.now().difference(pauseAt)); paused = false;
+         }), child: const Text('Продолжить')),
+       ]),
+     ) : _gameView(),
+   );
+ }
+ Widget _setupView() => ListView(padding: const EdgeInsets.all(18), children: [
+   const Text('Настройки игры', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+   const SizedBox(height: 18), const Text('Режим'),
+   Wrap(children: [
+     ChoiceChip(label: const Text('Обычный'), selected: mode == 'norm', onSelected: (_) => setState(() => mode = 'norm')),
+     ChoiceChip(label: const Text('Минута'), selected: mode == 'min', onSelected: (_) => setState(() => mode = 'min')),
+   ]),
+   const SizedBox(height: 12), const Text('Пар в раунде'),
+   Wrap(children: [for (final n in [4, 6, 8, 10]) ChoiceChip(label: Text('$n'), selected: pairs == n, onSelected: (_) => setState(() => pairs = n))]),
+   const SizedBox(height: 12), const Text('Слова'),
+   Wrap(children: [for (final p in ['all', 'hard', 'new', 'weak']) ChoiceChip(label: Text({'all':'Все','hard':'Трудные','new':'Новые','weak':'Слабые'}[p]!), selected: pool == p, onSelected: (_) => setState(() => pool = p))]),
+   SwitchListTile(value: markHard, onChanged: (v) => setState(() => markHard = v), title: const Text('Отмечать ошибки как трудные')),
+   Text('Штраф за ошибку: $penalty сек.'),
+   Slider(value: penalty.toDouble(), min: 1, max: 5, divisions: 4, onChanged: (v) => setState(() => penalty = v.round())),
+   Text('Рекорд: ${mode == 'min' ? (widget.deck.bestMin?.toString() ?? '—') : (widget.deck.bestT[pairs.toString()] == null ? '—' : '${(widget.deck.bestT[pairs.toString()]! / 1000).toStringAsFixed(2)} с')}'),
+   FilledButton(onPressed: () {
+     app.store.settings['mm'] = {'n': pairs, 'pen': penalty, 'p': pool, 'm': mode, 'h': markHard ? 1 : 0};
+     app.save(); _start();
+   }, child: const Text('Начать игру')),
+ ]);
+ Widget _gameView() => ListView(padding: const EdgeInsets.all(16), children: [
+   Text('${mode == 'min' ? 'Осталось' : 'Время'}: ${mode == 'min' ? (60 - seconds).clamp(0, 60) : seconds} с  ·  пар: $matched  ·  ошибок: $errors', textAlign: TextAlign.center),
+   const SizedBox(height: 12),
+   GridView.count(
+     shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, childAspectRatio: 1.45,
+     children: [
+       for (var i = 0; i < tiles.length; i++) Padding(
+         padding: const EdgeInsets.all(4),
+         child: OutlinedButton(
+           onPressed: tiles[i].gone ? null : () => _choose(i),
+           style: OutlinedButton.styleFrom(backgroundColor: selected == i ? Theme.of(context).colorScheme.primaryContainer : null),
+           child: tiles[i].gone ? const SizedBox() : Text(tiles[i].text, textAlign: TextAlign.center),
+         ),
+       ),
+     ],
+   ),
+ ]);
+
+ Widget _results(){final ids=mistakes.keys.toList()..sort((a,b)=>(mistakes[b]??0).compareTo(mistakes[a]??0));final record=mode=='min'?widget.deck.bestMin?.toString():widget.deck.bestT[pairs.toString()]==null?null:'${(widget.deck.bestT[pairs.toString()]!/1000).toStringAsFixed(2)} с';return ListView(padding:const EdgeInsets.all(22),children:[const Icon(Icons.emoji_events,size:60,color:Colors.amber),Text(mode=='min'?'$matched пар за минуту':'Игра завершена',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),Text('$errors ошибок · рекорд: ${record??'—'}',textAlign:TextAlign.center),const SizedBox(height:18),if(ids.isNotEmpty)const Text('Слова с ошибками',style:TextStyle(fontWeight:FontWeight.w900,fontSize:19)),for(final id in ids)ListTile(title:Text(app.card(id)?.en??''),subtitle:Text(app.card(id)?.tr??''),trailing:Text('×${mistakes[id]}')),if(ids.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,ids.map((id)=>app.card(id)).whereType<WordCard>().toList(),deck:widget.deck),child:const Text('Повторить ошибки')),FilledButton(onPressed:(){setState((){tiles=[];over=false;});},child:const Text('Настроить игру')),OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово'))]);}
+}
+class _PairTile{_PairTile(this.id,this.text,this.english);final String id,text;final bool english;bool gone=false;}
+
+class StatsPage extends StatefulWidget {
+  const StatsPage({super.key});
+  @override State<StatsPage> createState() => _StatsPageState();
+}
+class _StatsPageState extends State<StatsPage> {
+  int range = 7;
+  @override Widget build(BuildContext context) {
+    final cards = app.allCards;
+    final known = cards.where((c) => c.st == 1).length;
+    final hard = cards.where((c) => c.hard).length;
+    var correct = 0, wrong = 0, active = 0;
+    final days = <DateTime>[];
+    for (var i = range - 1; i >= 0; i--) {
+      final date = DateTime.now().subtract(Duration(days: i));
+      days.add(date);
+      final log = app.logFor(dayKey(date));
+      correct += log['k'] as int;
+      wrong += log['d'] as int;
+      if ((log['k'] as int) + (log['d'] as int) > 0) active++;
+    }
+    final accuracy = correct + wrong == 0 ? 0 : (correct / (correct + wrong) * 100).round();
+    final maxActivity = max(1, days.map((x) { final z = app.logFor(dayKey(x)); return (z['k'] as int) + (z['d'] as int); }).fold<int>(0, (a, b) => a > b ? a : b));
+    final weak = cards.where((c) => c.bad > 0).toList()..sort((a, b) => b.bad.compareTo(a.bad));
+    return Scaffold(appBar: AppBar(title: const Text('Статистика')), body: ListView(padding: const EdgeInsets.all(16), children: [
+      Wrap(spacing: 6, children: [for (final n in [7, 30, 90]) ChoiceChip(label: Text('$n дней'), selected: range == n, onSelected: (_) => setState(() => range = n))]),
+      GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, childAspectRatio: 1.55, children: [
+        _metric(known.toString(), 'Выучено'), _metric(hard.toString(), 'Трудные'), _metric('$accuracy%', 'Точность'),
+        _metric((correct + wrong).toString(), 'Ответов'), _metric(active.toString(), 'Дней с занятиями'), _metric(app.streak.toString(), 'Дней подряд')]),
+      const SizedBox(height: 18), const Text('Активность', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      Card(child: Padding(padding: const EdgeInsets.all(12), child: SizedBox(height: 145, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        for (final date in days) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 1), child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+          Builder(builder: (context) {
+            final log = app.logFor(dayKey(date));
+            final k = log['k'] as int, d = log['d'] as int, total = k + d;
+            return Container(height: max(2, 105 * total / maxActivity), width: double.infinity, decoration: BoxDecoration(color: Colors.green.withOpacity(.9), borderRadius: BorderRadius.circular(4)), child: total == 0 ? null : Align(alignment: Alignment.topCenter, child: FractionallySizedBox(height: d / total, child: Container(decoration: const BoxDecoration(color: Colors.deepOrange, borderRadius: BorderRadius.vertical(top: Radius.circular(4)))))));
+          }),
+          Text(date.day.toString(), style: const TextStyle(fontSize: 9)),
+        ])))
+      ])))),
+      const SizedBox(height: 18), Text(_monthName(DateTime.now().month), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), _calendar(),
+      const SizedBox(height: 18), const Text('По уровням', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      for (final level in levels) ...[if (cards.any((c) => c.lvl == level)) _progressRow(level, cards.where((c) => c.lvl == level && c.st == 1).length, cards.where((c) => c.lvl == level).length)],
+      const SizedBox(height: 18), const Text('По колодам', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      for (final deck in app.store.decks) _progressRow(deck.name, deck.cards.where((c) => c.st == 1).length, deck.cards.length),
+      const SizedBox(height: 18), const Text('Слабые слова', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      if (weak.isEmpty) const Padding(padding: EdgeInsets.all(10), child: Text('Пока нет слов с ошибками.')),
+      for (final c in weak.take(20)) ListTile(title: Text(c.en), subtitle: Text(c.tr), trailing: Text('×${c.bad}', style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w800))),
+      if (weak.isNotEmpty) FilledButton(onPressed: () => launchStudy(context, weak, mode: 'hard'), child: const Text('Повторить слабые слова')),
+    ]));
+  }
+}
+String _monthName(int month) => const ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'][month - 1];
+Widget _metric(String value, String label) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [Text(value, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)), Text(label)])));
+Widget _progressRow(String title, int done, int total) => Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Expanded(child: Text(title)), Text('$done / $total')]), LinearProgressIndicator(value: total == 0 ? 0 : done / total)]));
+Widget _calendar() {
+  final now = DateTime.now(), first = DateTime(now.year, now.month, 1), days = DateTime(now.year, now.month + 1, 0).day, offset = (first.weekday + 6) % 7;
+  return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+    Row(children: [for (final label in ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']) Expanded(child: Center(child: Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey))))]),
+    const SizedBox(height: 6), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 7, children: [
+      for (var i = 0; i < offset; i++) const SizedBox(),
+      for (var day = 1; day <= days; day++) Builder(builder: (context) {
+        final log = app.logFor(dayKey(DateTime(now.year, now.month, day))), active = (log['k'] as int) + (log['d'] as int) > 0;
+        return Container(margin: const EdgeInsets.all(2), decoration: BoxDecoration(color: active ? Colors.green.withOpacity(.35) : null, borderRadius: BorderRadius.circular(8), border: day == now.day ? Border.all(color: Theme.of(context).colorScheme.primary) : null), child: Center(child: Text('$day', style: const TextStyle(fontSize: 11))));
+      })
+    ])
+  ])));
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override State<SettingsPage> createState() => _SettingsPageState();
+}
+class _SettingsPageState extends State<SettingsPage> {
+  Map<String, dynamic> get s => app.store.settings;
+  Future<void> setValue(String key, dynamic value) async {
+    s[key] = value; await app.save(); if (mounted) setState(() {});
+  }
+  Future<void> backup() async {
+    final bytes = Uint8List.fromList(utf8.encode(app.store.encode()));
+    final path = await FilePicker.platform.saveFile(fileName: 'word-cards-backup.json', bytes: bytes);
+    if (path != null && mounted) {
+      s['lastBackup'] = DateTime.now().millisecondsSinceEpoch;
+      await app.save();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Резервная копия сохранена')));
+    }
+  }
+  Future<void> restore() async {
+    final file = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    if (file == null) return;
+    try {
+      final data = Map<String, dynamic>.from(jsonDecode(utf8.decode(file.files.single.bytes!)));
+      if (data['decks'] is! List) throw const FormatException();
+      if (await askConfirm(context, 'Восстановить копию?', 'Текущие данные будут заменены данными из файла.')) {
+        app.store = WordStore.fromJson(data); await app.save();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Данные восстановлены')));
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось прочитать файл копии')));
+    }
+  }
+  @override Widget build(BuildContext context) {
+    final mm = s['mm'] as Map? ?? <String, dynamic>{};
+    final notif = s['notif'] as Map? ?? <String, dynamic>{};
+    final days = List<int>.from(notif['d'] as List? ?? [1,2,3,4,5,6,7]);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Настройки')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('ОБУЧЕНИЕ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        SwitchListTile(value: s['shuffle'] != false, onChanged: (v) => setValue('shuffle', v), title: const Text('Перемешивать карточки'), subtitle: const Text('Порядок слов меняется при каждом занятии')),
+        SwitchListTile(value: s['auto'] == true, onChanged: (v) => setValue('auto', v), title: const Text('Автоматическая озвучка')),
+        ListTile(title: const Text('Цель на день'), trailing: DropdownButton<int>(value: (s['goal'] as num?)?.toInt() ?? 20, items: [10,20,50,100].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(), onChanged: (v) => setValue('goal', v))),
+        const Divider(), const Text('НАПОМИНАНИЯ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        SwitchListTile(value: notif['on'] == true, onChanged: (v) async {
+          final n = Map<String, dynamic>.from(notif); n['on'] = v; n['h'] ??= 20; n['m'] ??= 0; n['d'] ??= [1,2,3,4,5,6,7];
+          s['notif'] = n; await app.save(); await syncReminder(); if (mounted) setState(() {});
+        }, title: const Text('Ежедневное напоминание'), subtitle: const Text('Уведомление о повторении слов')),
+        if (notif['on'] == true) ...[
+          ListTile(title: const Text('Время'), trailing: TextButton(onPressed: () async {
+            final time = await showTimePicker(context: context, initialTime: TimeOfDay(hour: (notif['h'] as num?)?.toInt() ?? 20, minute: (notif['m'] as num?)?.toInt() ?? 0));
+            if (time != null) { notif['h'] = time.hour; notif['m'] = time.minute; await app.save(); await syncReminder(); setState(() {}); }
+          }, child: Text('${((notif['h'] as num?)?.toInt() ?? 20).toString().padLeft(2, '0')}:${((notif['m'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0')}'))),
+          Wrap(children: [for (var i = 1; i <= 7; i++) FilterChip(label: Text(['','Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i]), selected: days.contains(i), onSelected: (v) async {
+            final updated = List<int>.from(days); if (v) { updated.add(i); } else if (updated.length > 1) { updated.remove(i); }
+            notif['d'] = updated; await app.save(); await syncReminder(); setState(() {});
+          })]),
+          OutlinedButton(onPressed: () async {
+            await notifications.show(7000, 'Пора повторить слова', 'Это тестовое уведомление Word Cards.', const NotificationDetails(android: AndroidNotificationDetails('word_cards_reminders', 'Напоминания Word Cards')));
+          }, child: const Text('Проверить уведомление')),
+        ],
+        const Divider(), const Text('ОЗВУЧКА', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        ListTile(title: const Text('Скорость речи'), trailing: DropdownButton<double>(value: ((s['vrate'] ?? .9) as num).toDouble(), items: const [DropdownMenuItem(value: .7, child: Text('Медленно')), DropdownMenuItem(value: .9, child: Text('Обычно')), DropdownMenuItem(value: 1.1, child: Text('Быстро'))], onChanged: (v) => setValue('vrate', v))),
+        ListTile(title: const Text('Акцент'), trailing: DropdownButton<String>(value: s['vacc'] ?? 'en-US', items: const [DropdownMenuItem(value: 'en-US', child: Text('Американский')), DropdownMenuItem(value: 'en-GB', child: Text('Британский'))], onChanged: (v) => setValue('vacc', v))),
+        OutlinedButton(onPressed: () => speak('Hello! Nice to meet you.'), child: const Text('Проверить звук')),
+        const Divider(), const Text('ВНЕШНИЙ ВИД', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        ListTile(title: const Text('Тема'), trailing: DropdownButton<String>(value: s['theme'] ?? 'dark', items: const [DropdownMenuItem(value: 'dark', child: Text('Тёмная')), DropdownMenuItem(value: 'light', child: Text('Светлая')), DropdownMenuItem(value: 'auto', child: Text('Как в телефоне'))], onChanged: (v) => setValue('theme', v))),
+        Wrap(spacing: 12, runSpacing: 12, children: [for (final entry in palette.entries) InkWell(onTap: () => setValue('accent', entry.key), child: Container(width: 34, height: 34, decoration: BoxDecoration(color: entry.value, shape: BoxShape.circle, border: Border.all(color: s['accent'] == entry.key ? Colors.white : Colors.transparent, width: 3))))]),
+        ListTile(title: const Text('Размер текста'), trailing: DropdownButton<String>(value: s['fs'] ?? 'md', items: const [DropdownMenuItem(value: 'sm', child: Text('Мелкий')), DropdownMenuItem(value: 'md', child: Text('Обычный')), DropdownMenuItem(value: 'lg', child: Text('Крупный'))], onChanged: (v) => setValue('fs', v))),
+        const Divider(), const Text('ИГРЫ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        ListTile(title: const Text('Штраф за ошибку'), trailing: DropdownButton<int>(value: (mm['pen'] as num?)?.toInt() ?? 2, items: [1,2,3,5].map((v) => DropdownMenuItem(value: v, child: Text('$v с'))).toList(), onChanged: (v) async { final n = Map<String, dynamic>.from(mm); n['pen'] = v; await setValue('mm', n); })),
+        ListTile(title: const Text('Пар в раунде'), trailing: DropdownButton<int>(value: (mm['n'] as num?)?.toInt() ?? 6, items: [4,6,8,10].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(), onChanged: (v) async { final n = Map<String, dynamic>.from(mm); n['n'] = v; await setValue('mm', n); })),
+        SwitchListTile(value: s['vib'] != false, onChanged: (v) => setValue('vib', v), title: const Text('Вибрация при ошибке')),
+        SwitchListTile(value: s['msnd'] != false, onChanged: (v) => setValue('msnd', v), title: const Text('Озвучка найденной пары')),
+        const Divider(), const Text('ДАННЫЕ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
+        Text('Слов: ${app.total} · фото: ${app.allCards.where((c) => c.img != null).length}'),
+        FilledButton(onPressed: backup, child: const Text('Сохранить резервную копию')),
+        OutlinedButton(onPressed: restore, child: const Text('Восстановить резервную копию')),
+        OutlinedButton(onPressed: () async {
+          if (await askConfirm(context, 'Сбросить прогресс?', 'Слова, уровни и фотографии останутся. Прогресс и статистика будут обнулены.')) {
+            for (final c in app.allCards) { c.st=0; c.hard=false; c.due=0; c.box=0; c.ok=0; c.bad=0; c.seen=0; }
+            app.store.log.clear(); await app.save();
+          }
+        }, child: const Text('Сбросить прогресс')),
+        OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.red), onPressed: () async {
+          if (await askConfirm(context, 'Удалить все данные?', 'Будут удалены все колоды, слова, фотографии и статистика. Настройки сохранятся.')) {
+            app.store.decks.clear(); app.store.log.clear(); await app.save(); if (mounted) Navigator.pop(context);
+          }
+        }, child: const Text('Удалить все данные')),
+        const SizedBox(height: 16), const Text('Word Cards · нативное офлайн-приложение'),
+      ]),
+    );
+  }
 }
