@@ -1,5 +1,5 @@
 name: flincy
-description: Native offline-first vocabulary learning app.
+description: Native offline-first port of Word Cards.
 publish_to: none
 version: 1.0.0+1
 environment:
@@ -8,6 +8,14 @@ dependencies:
   flutter:
     sdk: flutter
   shared_preferences: ^2.3.2
+  image_picker: ^1.1.2
+  file_picker: ^8.1.4
+  path_provider: ^2.1.5
+  flutter_tts: ^4.2.0
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.0
+  share_plus: ^10.1.2
+  vibration: ^2.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
