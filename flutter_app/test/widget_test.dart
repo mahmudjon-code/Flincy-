@@ -1,19 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flincy/main.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
-
-  testWidgets('Flincy launches as a Flutter Material app', (tester) async {
-    await tester.pumpWidget(const FlincyApp());
+  testWidgets('Word Cards starts as a native Flutter Material application', (tester) async {
+    await tester.pumpWidget(const WordCardsApp());
     await tester.pump();
-    expect(find.byType(FlincyApp), findsOneWidget);
     expect(find.byType(MaterialApp), findsOneWidget);
+    expect(find.text('Word Cards'), findsNothing); // App bar is not shown until the library is loaded.
   });
 }
