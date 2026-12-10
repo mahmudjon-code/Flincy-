@@ -33,7 +33,7 @@ jobs:
               s = re.sub(r'android:label="[^"]*"', 'android:label="Word Cards"', s, count=1)
               for permission in ["android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
                   if permission not in s:
-                      s = s.replace("<application", f'<uses-permission android:name="{permission}" />\\n    <application', 1)
+                      s = s.replace("<application", f'<uses-permission android:name="{permission}" />\n    <application', 1)
               manifest.write_text(s)
           kts = Path("android/app/build.gradle.kts")
           groovy = Path("android/app/build.gradle")
@@ -42,22 +42,22 @@ jobs:
               s = p.read_text()
               if kts.exists():
                   if "isCoreLibraryDesugaringEnabled" not in s:
-                      s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+                      s = s.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
                   if "coreLibraryDesugaring(" not in s:
-                      dep = 'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n'
+                      dep = 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n'
                       if "dependencies {" in s:
                           s = s.replace("dependencies {", dep, 1)
                       else:
-                          s += "\\n" + dep + "}\\n"
+                          s += "\n" + dep + "}\n"
               else:
                   if "coreLibraryDesugaringEnabled" not in s:
-                      s = s.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
+                      s = s.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
                   if "coreLibraryDesugaring " not in s:
-                      dep = "dependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n"
+                      dep = "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n"
                       if "dependencies {" in s:
                           s = s.replace("dependencies {", dep, 1)
                       else:
-                          s += "\\n" + dep + "}\\n"
+                          s += "\n" + dep + "}\n"
               p.write_text(s)
           PY
       - name: Resolve packages
