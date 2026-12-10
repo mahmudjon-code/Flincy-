@@ -20,9 +20,14 @@ jobs:
         with:
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter build apk --release
+      - name: Generate native Android project
+        run: flutter create . --platforms android --org com.mahmudjon
+      - name: Resolve packages
+        run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze
+      - name: Build release APK
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: Flincy-android-release
