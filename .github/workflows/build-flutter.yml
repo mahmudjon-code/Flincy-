@@ -1,4 +1,4 @@
-name: Build Flincy Flutter APK
+name: Build Word Cards Flutter APK
 on:
   push:
     branches: [flutter-native, flutter-exact-port]
@@ -22,40 +22,53 @@ jobs:
           cache: true
       - name: Generate native Android project
         run: flutter create . --platforms android --org com.mahmudjon
-      - name: Enable Android core library desugaring
+      - name: Configure Android app metadata and desugaring
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("android/app/build.gradle.kts")
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              s = manifest.read_text()
+              s = re.sub(r'android:label="[^"]*"', 'android:label="Word Cards"', s, count=1)
+              for permission in ["android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
+                  if permission not in s:
+                      s = s.replace("<application", f'<uses-permission android:name="{permission}" />\\n    <application', 1)
+              manifest.write_text(s)
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+          p = kts if kts.exists() else groovy
           if p.exists():
               s = p.read_text()
-              s = s.replace(
-                  "compileOptions {",
-                  "compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
-                  1
-              )
-              if "coreLibraryDesugaring(" not in s:
-                  s = s.replace(
-                      "dependencies {",
-                      'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
-                      1
-                  )
-              p.write_text(s)
-          else:
-              p = Path("android/app/build.gradle")
-              s = p.read_text()
-              s = s.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
-              if "coreLibraryDesugaring " not in s:
-                  s = s.replace("dependencies {", "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'", 1)
+              if kts.exists():
+                  if "isCoreLibraryDesugaringEnabled" not in s:
+                      s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+                  if "coreLibraryDesugaring(" not in s:
+                      dep = 'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n'
+                      if "dependencies {" in s:
+                          s = s.replace("dependencies {", dep, 1)
+                      else:
+                          s += "\\n" + dep + "}\\n"
+              else:
+                  if "coreLibraryDesugaringEnabled" not in s:
+                      s = s.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
+                  if "coreLibraryDesugaring " not in s:
+                      dep = "dependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n"
+                      if "dependencies {" in s:
+                          s = s.replace("dependencies {", dep, 1)
+                      else:
+                          s += "\\n" + dep + "}\\n"
               p.write_text(s)
           PY
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
+      - name: Run widget tests
+        run: flutter test
       - name: Build release APK
         run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: Word-Cards-Flutter-android-release
+          name: Word-Cards-android-release
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
