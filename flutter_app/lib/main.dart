@@ -110,12 +110,12 @@ class AppController extends ChangeNotifier {
     }
     return count;
   }
-  Future<void> grade(WordCard c, bool known) async {
+  Future<void> grade(WordCard c, bool known, {bool clearHard = false}) async {
     c.seen++;
     if (known) {
       c.st = 1; c.ok++; c.box = min(c.box + 1, 7);
       c.due = DateTime.now().add(Duration(days: intervalDays[c.box - 1])).millisecondsSinceEpoch;
-      c.hard = false;
+      if (clearHard) c.hard = false;
     } else {
       c.st = 2; c.bad++; c.hard = true; c.box = 0;
       c.due = DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch;
@@ -200,6 +200,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await app.load();
   await initNotifications();
+  await syncReminder();
   runApp(const WordCardsApp());
 }
 
@@ -259,6 +260,8 @@ class _LibraryPageState extends State<LibraryPage>{String query='';
   return SafeArea(child:CustomScrollView(slivers:[
    SliverPadding(padding:const EdgeInsets.fromLTRB(18,12,18,10),sliver:SliverToBoxAdapter(child:Row(children:[const Expanded(child:Text('Библиотека',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900))),IconButton(onPressed:widget.onStats,icon:const Icon(Icons.insights)),IconButton(onPressed:widget.onSettings,icon:const Icon(Icons.settings))]))),
    SliverPadding(padding:const EdgeInsets.symmetric(horizontal:18),sliver:SliverToBoxAdapter(child:Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(colors:[palette[app.store.settings['accent']??'blue']!,const Color(0xFF1B1450)]),borderRadius:BorderRadius.circular(24)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('СЕГОДНЯ',style:TextStyle(color:Colors.white70)),Text('$done / $goal',style:const TextStyle(color:Colors.white,fontSize:38,fontWeight:FontWeight.w900)),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:(done/goal).clamp(0,1).toDouble(),minHeight:7,backgroundColor:Colors.white24,color:Colors.white)),const SizedBox(height:9),Text('К повторению: ${app.dueCount}  ·  Серия: ${app.streak} дней',style:const TextStyle(color:Colors.white70)),const SizedBox(height:10),FilledButton.tonal(onPressed:app.dueCount==0?null:()=>launchStudy(context,app.allCards.where(isDue).toList(),mode:'due'),child:const Text('Продолжить повторение'))])))),
+   if (app.total >= 5 && DateTime.now().millisecondsSinceEpoch - ((app.store.settings['lastBackup'] as num?)?.toInt() ?? 0) >= 7 * 86400000 && DateTime.now().millisecondsSinceEpoch >= ((app.store.settings['bkSnooze'] as num?)?.toInt() ?? 0))
+     SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,8),sliver:SliverToBoxAdapter(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Защитите свои слова',style:TextStyle(fontWeight:FontWeight.w900)),const SizedBox(height:4),const Text('Создайте резервную копию, чтобы не потерять колоды и прогресс.'),Wrap(spacing:8,children:[TextButton(onPressed:()=>exportBackup(context),child:const Text('Создать копию')),TextButton(onPressed:()async{app.store.settings['bkSnooze']=DateTime.now().add(const Duration(days:3)).millisecondsSinceEpoch;await app.save();},child:const Text('Напомнить через 3 дня'))])])))),
    SliverPadding(padding:const EdgeInsets.all(18),sliver:SliverToBoxAdapter(child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск по слову или переводу')))),
    if(query.isNotEmpty)SliverList(delegate:SliverChildBuilderDelegate((c,i){final x=matches[i];return ListTile(title:Text(x.card.en),subtitle:Text('${x.card.tr} · ${x.deck.name}'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckPage(deck:x.deck))));},childCount:matches.length)),
    if(query.isEmpty)SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,100),sliver:app.store.decks.isEmpty?const SliverToBoxAdapter(child:Padding(padding:EdgeInsets.all(35),child:Text('Колоды пока нет. Нажмите +, чтобы создать первую.',textAlign:TextAlign.center))):SliverGrid(delegate:SliverChildBuilderDelegate((c,i)=>_DeckTile(deck:app.store.decks[i]),childCount:app.store.decks.length),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.03))),
@@ -315,7 +318,7 @@ class StudyPage extends StatefulWidget{const StudyPage({super.key,required this.
 class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool flipped=false;String answerText='';bool? checked;List<String> options=[];int? picked;final history=<({WordCard card,Map<String,dynamic> old,bool known,String date,String? given})>[];final results=<({String id,bool known,String? given})>[];WordCard get card=>widget.cards[index];bool get reverse=>widget.deck?.rev??(app.store.decks.any((d)=>d.rev&&d.cards.contains(card)));String get front=>reverse?card.tr:card.en;String get back=>reverse?card.en:card.tr;
  @override void initState(){super.initState();if(widget.mode=='test')_makeOptions();if(app.store.settings['auto']==true&&widget.mode!='test'&&widget.mode!='write'&&widget.cards.isNotEmpty)WidgetsBinding.instance.addPostFrameCallback((_)=>speak(widget.cards.first.en));}
  void _makeOptions(){final vals=app.allCards.map((c)=>reverse?c.en:c.tr).where((x)=>x!=back).toSet().toList()..shuffle();options=[...vals.take(3),back]..shuffle();picked=null;}
- Future<void> _grade(bool yes,{String? given})async{final c=card;history.add((card:c,old:Map<String,dynamic>.from(c.toJson()),known:yes,date:dayKey(),given:given));results.add((id:c.id,known:yes,given:given));await app.grade(c,yes);if(yes)known++;else wrong++;if(!mounted)return;setState((){index++;flipped=false;checked=null;answerText='';picked=null;});if(index<widget.cards.length&&widget.mode=='test')_makeOptions();if(index<widget.cards.length&&app.store.settings['auto']==true&&widget.mode!='test'&&widget.mode!='write')speak(widget.cards[index].en);}
+ Future<void> _grade(bool yes,{String? given})async{final c=card;history.add((card:c,old:Map<String,dynamic>.from(c.toJson()),known:yes,date:dayKey(),given:given));results.add((id:c.id,known:yes,given:given));await app.grade(c,yes,clearHard:widget.mode=='hard');if(yes)known++;else wrong++;if(!mounted)return;setState((){index++;flipped=false;checked=null;answerText='';picked=null;});if(index<widget.cards.length&&widget.mode=='test')_makeOptions();if(index<widget.cards.length&&app.store.settings['auto']==true&&widget.mode!='test'&&widget.mode!='write')speak(widget.cards[index].en);}
  Future<void> _undo()async{if(history.isEmpty||index==0)return;final h=history.removeLast();results.removeLast();await app.undoGrade(h.card,h.old,h.known,h.date);if(h.known)known--;else wrong--;if(!mounted)return;setState((){index--;flipped=false;checked=null;answerText='';});if(widget.mode=='test')_makeOptions();}
  String _norm(String s)=>s.toLowerCase().replaceAll(RegExp(r'\s+'),' ').trim();
  bool _matches(String s)=>card.en.split(RegExp(r'[/,;]')).any((x)=>_norm(x)==_norm(s))||_norm(card.en)==_norm(s);
@@ -324,21 +327,79 @@ class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool 
  Widget _testBody()=>ListView(children:[const SizedBox(height:25),Text(front,textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:18),for(var i=0;i<options.length;i++)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton(style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(15),side:BorderSide(color:picked==i?Theme.of(context).colorScheme.primary:Colors.transparent)),onPressed:picked!=null?null:()=>setState(()=>picked=i),child:Text(options[i]))),if(picked!=null)Column(children:[Text(options[picked!]==back?'Верно':'Правильный ответ: $back'),FilledButton(onPressed:()=>_grade(options[picked!]==back,given:options[picked!]==back?null:options[picked!]),child:const Text('Дальше'))])]);
  Widget _writeBody()=>ListView(children:[const SizedBox(height:25),const Text('Напишите по-английски',textAlign:TextAlign.center),const SizedBox(height:12),Text(card.tr,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900),textAlign:TextAlign.center),TextField(onChanged:(v)=>answerText=v,decoration:const InputDecoration(hintText:'Ваш ответ'),onSubmitted:(_)=>_checkWrite()),if(checked==null)FilledButton(onPressed:_checkWrite,child:const Text('Проверить'))else Column(children:[Text(checked!?'Верно':'Правильно: ${card.en}'),FilledButton(onPressed:()=>_grade(checked!,given:checked!?null:answerText),child:const Text('Дальше'))])]);
  void _checkWrite(){final ok=_matches(answerText);setState(()=>checked=ok);speak(card.en);}
- Widget _result(){final wrongResults=results.where((r)=>!r.known).toList();final total=known+wrong;final pct=total==0?0:(known/total*100).round();return ListView(padding:const EdgeInsets.all(22),children:[const Icon(Icons.celebration,size:64,color:Colors.green),const Text('Сессия завершена',textAlign:TextAlign.center,style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),Text('$known знаю · $wrong ошибок · $pct%',textAlign:TextAlign.center,style:const TextStyle(fontSize:20)),const SizedBox(height:20),if(wrongResults.isNotEmpty)const Text('Ошибки',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),for(final r in wrongResults)ListTile(title:Text(app.card(r.id)?.en??''),subtitle:Text('${app.card(r.id)?.tr??''}${r.given==null?'':' · Ответ: ${r.given}'}')),if(wrongResults.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,wrongResults.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck),child:Text('Повторить ошибки (${wrongResults.length})')),if(widget.mode=='test')OutlinedButton(onPressed:()=>launchStudy(context,results.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck,mode:'write'),child:const Text('Теперь напиши слово')),OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово'))]);}
+ Widget _result(){
+   final wrongResults=results.where((r)=>!r.known).toList();
+   final total=known+wrong,pct=total==0?0:(known/total*100).round();
+   final phrase=pct>=90?'Отлично!':pct>=70?'Хорошо!':pct>=40?'Неплохо, но стоит повторить':'Нужно повторить';
+   final log=app.logFor(),done=(log['k'] as int)+(log['d'] as int),goal=(app.store.settings['goal'] as num?)?.toInt()??20;
+   final dueDays=<int,int>{};final now=DateTime.now().millisecondsSinceEpoch;
+   for(final r in results.where((x)=>x.known)){final c=app.card(r.id);if(c==null||c.due==0)continue;final days=max(1,((c.due-now)/86400000).round()).toInt();dueDays[days]=(dueDays[days]??0)+1;}
+   final schedule=dueDays.keys.toList()..sort();
+   return ListView(padding:const EdgeInsets.all(22),children:[
+     Center(child:SizedBox(width:150,height:150,child:Stack(alignment:Alignment.center,children:[
+       SizedBox.expand(child:CircularProgressIndicator(value:pct/100,strokeWidth:9,backgroundColor:Theme.of(context).colorScheme.primary.withOpacity(.18))),
+       Text('$pct%',style:const TextStyle(fontSize:34,fontWeight:FontWeight.w900)),
+     ]))),
+     Text(phrase,textAlign:TextAlign.center,style:const TextStyle(fontSize:26,fontWeight:FontWeight.w900)),
+     Text('$known из $total верно',textAlign:TextAlign.center,style:const TextStyle(color:Colors.grey)),
+     const SizedBox(height:12),
+     Row(children:[Expanded(child:_metric(known.toString(),'Знаю')),Expanded(child:_metric(wrong.toString(),'Не знаю')),Expanded(child:_metric(total.toString(),'Всего'))]),
+     Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Row(children:[const Expanded(child:Text('Цель на сегодня',style:TextStyle(fontWeight:FontWeight.w900))),Text('$done / $goal')]),
+       LinearProgressIndicator(value:(done/goal).clamp(0,1).toDouble()),
+       const SizedBox(height:6),Text('${done>=goal?'Цель выполнена! · ':''}Серия: ${app.streak} дней',style:const TextStyle(color:Colors.grey)),
+     ]))),
+     if(wrong>0||schedule.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       const Text('Когда слова вернутся',style:TextStyle(fontWeight:FontWeight.w900)),
+       if(wrong>0)Text('Через 10 минут: $wrong'),
+       for(final d in schedule)Text('${d==1?'Завтра':'Через $d дней'}: ${dueDays[d]}'),
+     ]))),
+     if(wrongResults.isNotEmpty)const Text('Ошибки',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+     for(final r in wrongResults)ListTile(title:Text(app.card(r.id)?.en??''),subtitle:Text('${app.card(r.id)?.tr??''}${r.given==null?'':' · Ваш ответ: ${r.given}'}'),trailing:IconButton(onPressed:(){final c=app.card(r.id);if(c!=null)speak(c.en);},icon:const Icon(Icons.volume_up))),
+     if(wrongResults.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,wrongResults.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck),child:Text('Повторить ошибки (${wrongResults.length})')),
+     if(widget.mode=='test')OutlinedButton(onPressed:()=>launchStudy(context,results.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck,mode:'write'),child:const Text('Теперь напиши слово')),
+     if(widget.mode!='test'&&widget.mode!='write')OutlinedButton(onPressed:()=>launchStudy(context,results.map((r)=>app.card(r.id)).whereType<WordCard>().toList(),deck:widget.deck,mode:'test'),child:const Text('Теперь тест')),
+     OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово')),
+   ]);
+ }
+
 }
 
 class LevelsPage extends StatelessWidget{const LevelsPage({super.key});@override Widget build(BuildContext context){final all=app.allCards;return Scaffold(appBar:AppBar(title:const Text('Уровни')),body:ListView(children:[Padding(padding:const EdgeInsets.all(16),child:Text('Изучайте карточки по уровню CEFR из всех колод.')),for(final l in levels)Builder(builder:(context){final cards=all.where((c)=>c.lvl==l).toList();return ListTile(title:Text(l,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${cards.length} ${pluralCards(cards.length)}'),trailing:const Icon(Icons.chevron_right),enabled:cards.isNotEmpty,onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>LevelDetailPage(level:l,cards:cards))));})]));}}
 class LevelDetailPage extends StatelessWidget{const LevelDetailPage({super.key,required this.level,required this.cards});final String level;final List<WordCard> cards;@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(level)),body:ListView(padding:const EdgeInsets.all(16),children:[for(final mode in ['all','test','write'])ListTile(title:Text({'all':'Карточки','test':'Тест','write':'Напиши слово'}[mode]!),onTap:()=>launchStudy(context,cards,mode:mode)),const Divider(),for(final c in cards)ListTile(title:Text(c.en),subtitle:Text(c.tr))]));}
 
 class MatchPage extends StatefulWidget{const MatchPage({super.key,required this.deck});final WordDeck deck;@override State<MatchPage> createState()=>_MatchPageState();}
-class _MatchPageState extends State<MatchPage>{int pairs=6,penalty=2;String pool='all',mode='norm';bool markHard=false,paused=false,over=false;List<WordCard> source=[],current=[];List<List<WordCard>> rounds=[];List<_PairTile> tiles=[];int round=0,matched=0,errors=0,selected=-1;int elapsedPenalty=0;DateTime started=DateTime.now(),pauseAt=DateTime.now();Timer? timer;int seconds=0;Map<String,int> mistakes={};
+class _MatchPageState extends State<MatchPage>{int pairs=6,penalty=2;String pool='all',mode='norm';bool markHard=false,paused=false,over=false;List<WordCard> source=[],current=[];List<List<WordCard>> rounds=[];List<_PairTile> tiles=[];List<({int ms,int errors})> roundResults=[];int round=0,matched=0,errors=0,selected=-1,badA=-1,badB=-1;int elapsedPenalty=0;DateTime started=DateTime.now(),pauseAt=DateTime.now();Timer? timer;int seconds=0;Map<String,int> mistakes={};
  @override void initState(){super.initState();final s=app.store.settings['mm'];if(s is Map){pairs=(s['n'] as num?)?.toInt()??6;penalty=(s['pen'] as num?)?.toInt()??2;pool=(s['p']??'all').toString();mode=(s['m']??'norm').toString();markHard=s['h']==1;} }
  @override void dispose(){timer?.cancel();super.dispose();}
- void _start(){source=widget.deck.cards.where((c)=>pool=='hard'?c.hard:pool=='new'?c.st==0:pool=='weak'?c.bad>0:true).toList()..shuffle();if(source.length<2){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('В выбранном наборе меньше двух слов')));return;}rounds=[];if(mode=='norm'){for(var i=0;i<source.length;i+=pairs){rounds.add(source.skip(i).take(pairs).toList());}if(rounds.length>1&&rounds.last.length<2){rounds[rounds.length-2].addAll(rounds.removeLast());}}round=0;matched=0;errors=0;elapsedPenalty=0;mistakes={};seconds=0;started=DateTime.now();over=false;paused=false;_newRound();timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:100),(_){if(!paused&&!over&&mounted)setState(()=>seconds=DateTime.now().difference(started).inSeconds+elapsedPenalty);if(mode=='min'&&DateTime.now().difference(started).inSeconds+elapsedPenalty>=60){_finish();}});setState(()=>over=false);}
- void _newRound(){if(mode=='min'){source.shuffle();current=source.take(min(pairs,source.length).toInt()).toList();}else{current=rounds[round];}tiles=[];for(final c in current){tiles.add(_PairTile(c.id,c.en,true));tiles.add(_PairTile(c.id,c.tr,false));}tiles.shuffle();selected=-1;}
- void _finish(){if(over)return;over=true;timer?.cancel();final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;if(mode=='min'){final old=widget.deck.bestMin;if(old==null||matched>old)widget.deck.bestMin=matched;}else if(rounds.length==1||round==rounds.length-1){final key=pairs.toString();final old=widget.deck.bestT[key];if(old==null||elapsed<old)widget.deck.bestT[key]=elapsed;}app.save();if(mounted)setState((){});}
- void _choose(int i){if(paused||over||tiles[i].gone||selected==i)return;if(selected<0){setState(()=>selected=i);return;}final a=tiles[selected],b=tiles[i];if(a.id==b.id&&a.english!=b.english){setState((){a.gone=true;b.gone=true;matched++;selected=-1;});if(app.store.settings['msnd']!=false)speak(app.card(a.id)?.en??'');if(tiles.every((x)=>x.gone)){if(mode=='min'){_newRound();setState((){});}else if(round==rounds.length-1){_finish();}else{_finishRound();}}}else{errors++;elapsedPenalty+=penalty;mistakes[a.id]=(mistakes[a.id]??0)+1;mistakes[b.id]=(mistakes[b.id]??0)+1;for(final id in [a.id,b.id]){final c=app.card(id);if(c!=null){c.bad++;if(markHard)c.hard=true;}}if(app.store.settings['vib']!=false)Vibration.vibrate(duration:60);setState(()=>selected=-1);Future.delayed(const Duration(milliseconds:450),(){if(mounted)setState((){selected=-1;});});app.save();}}
- void _finishRound(){final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;final old=widget.deck.bestT[pairs.toString()];if(rounds.length==1||round==rounds.length-1){if(old==null||elapsed<old)widget.deck.bestT[pairs.toString()]=elapsed;_finish();}else{showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text('Раунд ${round+1} завершён'),content:Text('Время: ${(elapsed/1000).toStringAsFixed(2)} с · ошибок: $errors'),actions:[FilledButton(onPressed:(){Navigator.pop(c);setState((){round++;_newRound();});},child:const Text('Следующий раунд'))]));}}
+ void _start(){source=widget.deck.cards.where((c)=>pool=='hard'?c.hard:pool=='new'?c.st==0:pool=='weak'?c.bad>0:true).toList()..shuffle();if(source.length<2){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('В выбранном наборе меньше двух слов')));return;}rounds=[];if(mode=='norm'){for(var i=0;i<source.length;i+=pairs){rounds.add(source.skip(i).take(pairs).toList());}if(rounds.length>1&&rounds.last.length<2){rounds[rounds.length-2].addAll(rounds.removeLast());}}round=0;matched=0;errors=0;elapsedPenalty=0;roundResults=[];badA=-1;badB=-1;mistakes={};seconds=0;started=DateTime.now();over=false;paused=false;_newRound();timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:100),(_){if(!paused&&!over&&mounted)setState(()=>seconds=DateTime.now().difference(started).inSeconds+elapsedPenalty);if(mode=='min'&&DateTime.now().difference(started).inSeconds+elapsedPenalty>=60){_finish();}});setState(()=>over=false);}
+ void _newRound(){badA=-1;badB=-1;if(mode=='min'){source.shuffle();current=source.take(min(pairs,source.length).toInt()).toList();}else{current=rounds[round];}tiles=[];for(final c in current){tiles.add(_PairTile(c.id,c.en,true));tiles.add(_PairTile(c.id,c.tr,false));}tiles.shuffle();selected=-1;}
+ void _finish(){if(over)return;over=true;timer?.cancel();final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;if(mode=='min'){final old=widget.deck.bestMin;if(old==null||matched>old)widget.deck.bestMin=matched;}else if(current.length==pairs&&(rounds.length==1||round==rounds.length-1)){final key=pairs.toString();final old=widget.deck.bestT[key];if(old==null||elapsed<old)widget.deck.bestT[key]=elapsed;}app.save();if(mounted)setState((){});}
+ void _choose(int i){
+   if(paused||over||tiles[i].gone||selected==i)return;
+   if(selected<0){setState(()=>selected=i);return;}
+   final a=tiles[selected],b=tiles[i];
+   if(a.id==b.id&&a.english!=b.english){
+     setState((){a.gone=true;b.gone=true;matched++;selected=-1;});
+     if(app.store.settings['msnd']!=false)speak(app.card(a.id)?.en??'');
+     if(tiles.every((x)=>x.gone)){if(mode=='min'){_newRound();setState((){});}else{_finishRound();}}
+   }else{
+     final first=selected,second=i;
+     errors++;elapsedPenalty+=penalty;
+     mistakes[a.id]=(mistakes[a.id]??0)+1;mistakes[b.id]=(mistakes[b.id]??0)+1;
+     for(final id in [a.id,b.id]){final c=app.card(id);if(c!=null){c.bad++;if(markHard)c.hard=true;}}
+     if(app.store.settings['vib']!=false)Vibration.vibrate(duration:60);
+     setState((){badA=first;badB=second;selected=-1;});
+     Future.delayed(const Duration(milliseconds:450),(){if(mounted)setState((){badA=-1;badB=-1;});});
+     app.save();
+   }
+ }
+ void _finishRound(){
+   final elapsed=DateTime.now().difference(started).inMilliseconds+elapsedPenalty*1000;
+   roundResults.add((ms:elapsed,errors:errors));
+   if(round==rounds.length-1){_finish();}
+   else{showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text('Раунд ${round+1} завершён'),content:Text('Время: ${(elapsed/1000).toStringAsFixed(2)} с · ошибок: $errors'),actions:[FilledButton(onPressed:(){Navigator.pop(c);setState((){round++;_newRound();});},child:const Text('Следующий раунд'))]));}
+ }
  @override Widget build(BuildContext context) {
    return Scaffold(
      appBar: AppBar(
@@ -402,7 +463,7 @@ class _MatchPageState extends State<MatchPage>{int pairs=6,penalty=2;String pool
    ),
  ]);
 
- Widget _results(){final ids=mistakes.keys.toList()..sort((a,b)=>(mistakes[b]??0).compareTo(mistakes[a]??0));final record=mode=='min'?widget.deck.bestMin?.toString():widget.deck.bestT[pairs.toString()]==null?null:'${(widget.deck.bestT[pairs.toString()]!/1000).toStringAsFixed(2)} с';return ListView(padding:const EdgeInsets.all(22),children:[const Icon(Icons.emoji_events,size:60,color:Colors.amber),Text(mode=='min'?'$matched пар за минуту':'Игра завершена',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),Text('$errors ошибок · рекорд: ${record??'—'}',textAlign:TextAlign.center),const SizedBox(height:18),if(ids.isNotEmpty)const Text('Слова с ошибками',style:TextStyle(fontWeight:FontWeight.w900,fontSize:19)),for(final id in ids)ListTile(title:Text(app.card(id)?.en??''),subtitle:Text(app.card(id)?.tr??''),trailing:Text('×${mistakes[id]}')),if(ids.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,ids.map((id)=>app.card(id)).whereType<WordCard>().toList(),deck:widget.deck),child:const Text('Повторить ошибки')),FilledButton(onPressed:(){setState((){tiles=[];over=false;});},child:const Text('Настроить игру')),OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово'))]);}
+ Widget _results(){final ids=mistakes.keys.toList()..sort((a,b)=>(mistakes[b]??0).compareTo(mistakes[a]??0));final record=mode=='min'?widget.deck.bestMin?.toString():widget.deck.bestT[pairs.toString()]==null?null:'${(widget.deck.bestT[pairs.toString()]!/1000).toStringAsFixed(2)} с';return ListView(padding:const EdgeInsets.all(22),children:[const Icon(Icons.emoji_events,size:60,color:Colors.amber),Text(mode=='min'?'$matched пар за минуту':'Игра завершена',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),Text('$errors ошибок · рекорд: ${record??'—'}',textAlign:TextAlign.center),const SizedBox(height:18),if(mode=='norm'&&roundResults.length>1)const Text('Раунды',style:TextStyle(fontWeight:FontWeight.w900,fontSize:19)),if(mode=='norm'&&roundResults.length>1)for(var i=0;i<roundResults.length;i++)ListTile(title:Text('Раунд ${i+1}'),trailing:Text('${(roundResults[i].ms/1000).toStringAsFixed(2)} с · ошибок ${roundResults[i].errors}')),if(ids.isNotEmpty)const Text('Слова с ошибками',style:TextStyle(fontWeight:FontWeight.w900,fontSize:19)),for(final id in ids)ListTile(title:Text(app.card(id)?.en??''),subtitle:Text(app.card(id)?.tr??''),trailing:Text('×${mistakes[id]}')),if(ids.isNotEmpty)FilledButton(onPressed:()=>launchStudy(context,ids.map((id)=>app.card(id)).whereType<WordCard>().toList(),deck:widget.deck),child:const Text('Повторить ошибки')),FilledButton(onPressed:(){setState((){tiles=[];over=false;});},child:const Text('Настроить игру')),OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('Готово'))]);}
 }
 class _PairTile{_PairTile(this.id,this.text,this.english);final String id,text;final bool english;bool gone=false;}
 
@@ -474,6 +535,16 @@ Widget _calendar() {
   ])));
 }
 
+Future<void> exportBackup(BuildContext context) async {
+  final bytes = Uint8List.fromList(utf8.encode(app.store.encode()));
+  final path = await FilePicker.platform.saveFile(fileName: 'word-cards-backup.json', bytes: bytes);
+  if (path != null) {
+    app.store.settings['lastBackup'] = DateTime.now().millisecondsSinceEpoch;
+    await app.save();
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Резервная копия сохранена')));
+  }
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
   @override State<SettingsPage> createState() => _SettingsPageState();
@@ -483,15 +554,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> setValue(String key, dynamic value) async {
     s[key] = value; await app.save(); if (mounted) setState(() {});
   }
-  Future<void> backup() async {
-    final bytes = Uint8List.fromList(utf8.encode(app.store.encode()));
-    final path = await FilePicker.platform.saveFile(fileName: 'word-cards-backup.json', bytes: bytes);
-    if (path != null && mounted) {
-      s['lastBackup'] = DateTime.now().millisecondsSinceEpoch;
-      await app.save();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Резервная копия сохранена')));
-    }
-  }
+  Future<void> backup() => exportBackup(context);
   Future<void> restore() async {
     final file = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
     if (file == null) return;
@@ -499,12 +562,33 @@ class _SettingsPageState extends State<SettingsPage> {
       final data = Map<String, dynamic>.from(jsonDecode(utf8.decode(file.files.single.bytes!)));
       if (data['decks'] is! List) throw const FormatException();
       if (await askConfirm(context, 'Восстановить копию?', 'Текущие данные будут заменены данными из файла.')) {
-        app.store = WordStore.fromJson(data); await app.save();
+        app.store = WordStore.fromJson(data); await app.save(); await syncReminder();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Данные восстановлены')));
       }
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось прочитать файл копии')));
     }
+  }
+  Future<void> restoreFromPaste() async {
+    final controller = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Вставить резервную копию'),
+      content: SizedBox(width: double.maxFinite, child: TextField(controller: controller, minLines: 5, maxLines: 10, decoration: const InputDecoration(hintText: 'Вставьте JSON резервной копии'))),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Продолжить'))],
+    ));
+    if (accepted == true) {
+      try {
+        final data = Map<String, dynamic>.from(jsonDecode(controller.text));
+        if (data['decks'] is! List) throw const FormatException();
+        if (await askConfirm(context, 'Восстановить копию?', 'Текущие данные будут заменены данными из вставленного JSON.')) {
+          app.store = WordStore.fromJson(data); await app.save(); await syncReminder();
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Данные восстановлены')));
+        }
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Вставленный текст не является резервной копией Word Cards')));
+      }
+    }
+    controller.dispose();
   }
   @override Widget build(BuildContext context) {
     final mm = s['mm'] as Map? ?? <String, dynamic>{};
@@ -550,8 +634,11 @@ class _SettingsPageState extends State<SettingsPage> {
         SwitchListTile(value: s['msnd'] != false, onChanged: (v) => setValue('msnd', v), title: const Text('Озвучка найденной пары')),
         const Divider(), const Text('ДАННЫЕ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
         Text('Слов: ${app.total} · фото: ${app.allCards.where((c) => c.img != null).length}'),
+        Builder(builder: (context) { final bytes = utf8.encode(app.store.encode()).length; final kb = (bytes / 1024).toStringAsFixed(1); return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Использовано примерно ' + kb + ' КБ из 5 МБ'),LinearProgressIndicator(value:(bytes / 5242880).clamp(0,1).toDouble())]); }),
+        Builder(builder: (context) { final bytes = utf8.encode(app.store.encode()).length; final kb = (bytes / 1024).toStringAsFixed(1); return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Использовано примерно ' + kb + ' КБ из 5 МБ'),LinearProgressIndicator(value:(bytes / 5242880).clamp(0,1).toDouble())]); }),
+
         FilledButton(onPressed: backup, child: const Text('Сохранить резервную копию')),
-        OutlinedButton(onPressed: restore, child: const Text('Восстановить резервную копию')),
+        OutlinedButton(onPressed: restore, child: const Text('Восстановить из файла')),
         OutlinedButton(onPressed: () async {
           if (await askConfirm(context, 'Сбросить прогресс?', 'Слова, уровни и фотографии останутся. Прогресс и статистика будут обнулены.')) {
             for (final c in app.allCards) { c.st=0; c.hard=false; c.due=0; c.box=0; c.ok=0; c.bad=0; c.seen=0; }
