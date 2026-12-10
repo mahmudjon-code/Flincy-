@@ -103,8 +103,8 @@ jobs:
           if root.exists():
               for gradle in root.glob("*/android/build.gradle*"):
                   source = gradle.read_text()
-                  updated = re.sub(r"(?m)^(\\s*compileSdkVersion\\s+)\\d+", r"\\g<1>36", source)
-                  updated = re.sub(r"(?m)^(\\s*compileSdk\\s*=\\s*)\\d+", r"\\g<1>36", updated)
+                  updated = re.sub(r"(?m)^(\s*compileSdkVersion\s+)\d+", r"\g<1>36", source)
+                  updated = re.sub(r"(?m)^(\s*compileSdk\s*=\s*)\d+", r"\g<1>36", updated)
                   updated = updated.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
                   updated = updated.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
                   if updated != source:
