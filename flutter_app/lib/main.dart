@@ -415,7 +415,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return hash;
   }
   Color _deckColor(String name, bool light) =>
-      HSLColor.fromAHSL(1, _hue(name).toDouble(), .45, light ? .86 : .24).toColor();
+      HSLColor.fromAHSL(1, _hue(name).toDouble(), light ? .70 : .45, light ? .86 : .24).toColor();
   Color _deckIconColor(String name) =>
       HSLColor.fromAHSL(1, _hue(name).toDouble(), .70, .62).toColor();
 
@@ -564,10 +564,10 @@ class _DeckTile extends StatelessWidget {
     final foreground = dark ? const Color(0xFFF6F7FB) : const Color(0xFF20243A);
     final muted = dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
     final progress = deck.cards.isEmpty ? 0.0 : deck.cards.where((c) => c.st == 1).length / deck.cards.length;
-    return Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [background, dark ? const Color(0xFF2E3856) : Colors.white]), borderRadius: BorderRadius.circular(20)), clipBehavior: Clip.antiAlias,
+      child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20), child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(width: 40, height: 40, decoration: BoxDecoration(color: iconColor, borderRadius: BorderRadius.circular(12)),
-          child: const Icon(Icons.menu_book_rounded, color: Color(0xFF10102A), size: 22)),
+          child: const Icon(Icons.style_rounded, color: Color(0xFF10102A), size: 22)),
         const Spacer(),
         Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: TextStyle(color: foreground, fontSize: 18, fontWeight: FontWeight.w900, height: 1.12)),
@@ -576,7 +576,7 @@ class _DeckTile extends StatelessWidget {
         const SizedBox(height: 8),
         ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: progress, minHeight: 4,
           backgroundColor: dark ? const Color(0xFF212243) : Colors.black.withOpacity(.08), color: const Color(0xFF18AE79))),
-      ]))),
+      ])))),
     );
   }
 }
