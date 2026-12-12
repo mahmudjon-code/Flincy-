@@ -326,9 +326,7 @@ class _LibraryPageState extends State<LibraryPage> {
       final goal = (app.store.settings['goal'] as num?)?.toInt() ?? 20;
       final progress = (done / goal).clamp(0.0, 1.0).toDouble();
       final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
-      final bg = Theme.of(context).scaffoldBackgroundColor;
       final surface = Theme.of(context).colorScheme.surfaceContainerHigh;
-      final textColor = Theme.of(context).colorScheme.onSurface;
       final matches = <({WordDeck deck, WordCard card})>[];
       if (query.trim().isNotEmpty) {
         final q = query.trim().toLowerCase();
