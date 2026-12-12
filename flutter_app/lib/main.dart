@@ -43,6 +43,10 @@ final notifications = FlutterLocalNotificationsPlugin();
 class AppController extends ChangeNotifier {
   WordStore store = WordStore();
   bool ready = false;
+  void markReady() {
+    ready = true;
+    notifyListeners();
+  }
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('wordcards.v1') ?? prefs.getString('flincy_decks');
@@ -151,8 +155,6 @@ Future<void> initNotifications() async {
   const android = AndroidInitializationSettings('@mipmap/ic_launcher');
   const settings = InitializationSettings(android: android);
   await notifications.initialize(settings);
-  final androidPlugin = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  await androidPlugin?.requestNotificationsPermission();
 }
 
 Future<void> syncReminder() async {
@@ -209,8 +211,7 @@ Future<void> _initializeFlincy() async {
     await app.load();
   } catch (error, stack) {
     debugPrint('Flincy data initialization failed: $error\\n$stack');
-    app.ready = true;
-    app.notifyListeners();
+    app.markReady();
   }
 
   // Notifications are initialized only after the home screen can render.
