@@ -223,56 +223,41 @@ class HomeShell extends StatefulWidget {
 }
 class _HomeShellState extends State<HomeShell> {
   int tab = 0;
+  void openStats() => Navigator.push(context, MaterialPageRoute(builder: (_) => const StatsPage()));
+  void openSettings() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage()));
   @override Widget build(BuildContext context) {
     if (!app.ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
+    final muted = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
     return Scaffold(
       body: IndexedStack(index: tab, children: [
-        LibraryPage(
-          onSettings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage())),
-          onStats: () => setState(() => tab = 2),
-        ),
+        LibraryPage(onSettings: openSettings, onStats: openStats),
         const LevelsPage(),
-        const StatsPage(),
       ]),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          height: 68,
-          decoration: BoxDecoration(
-            color: Theme.of(context).scaffoldBackgroundColor,
-            border: Border(top: BorderSide(color: Theme.of(context).dividerColor.withOpacity(.65))),
-          ),
-          child: Row(children: [
-            Expanded(child: _HomeNavItem(icon: Icons.grid_view_rounded, label: 'Колоды', selected: tab == 0, onTap: () => setState(() => tab = 0))),
-            Expanded(child: Center(child: SizedBox(
-              width: 58, height: 58,
-              child: FloatingActionButton(
-                heroTag: 'home_add_deck',
-                elevation: 7,
-                onPressed: () => createDeck(context),
-                child: const Icon(Icons.add, size: 29),
-              ),
-            ))),
-            Expanded(child: _HomeNavItem(icon: Icons.layers_outlined, label: 'Уровни', selected: tab == 1, onTap: () => setState(() => tab = 1))),
-          ]),
-        ),
-      ),
+      bottomNavigationBar: SafeArea(top: false, child: Container(
+        height: 68,
+        decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor, border: Border(top: BorderSide(color: Theme.of(context).dividerColor.withOpacity(.35)))),
+        child: Row(children: [
+          Expanded(child: _LibraryNavItem(icon: Icons.grid_view_rounded, label: 'Колоды', selected: tab == 0, activeColor: accent, mutedColor: muted, onTap: () => setState(() => tab = 0))),
+          SizedBox(width: 76, child: Center(child: SizedBox(width: 50, height: 50, child: FloatingActionButton(
+            heroTag: 'library_add_deck', elevation: 4, onPressed: () => createDeck(context),
+            backgroundColor: accent, foregroundColor: Colors.white, child: const Icon(Icons.add, size: 27),
+          )))),
+          Expanded(child: _LibraryNavItem(icon: Icons.layers_outlined, label: 'Уровни', selected: tab == 1, activeColor: accent, mutedColor: muted, onTap: () => setState(() => tab = 1))),
+        ]),
+      )),
     );
   }
 }
-class _HomeNavItem extends StatelessWidget {
-  const _HomeNavItem({required this.icon, required this.label, required this.selected, required this.onTap});
-  final IconData icon; final String label; final bool selected; final VoidCallback onTap;
+class _LibraryNavItem extends StatelessWidget {
+  const _LibraryNavItem({required this.icon, required this.label, required this.selected, required this.activeColor, required this.mutedColor, required this.onTap});
+  final IconData icon; final String label; final bool selected; final Color activeColor, mutedColor; final VoidCallback onTap;
   @override Widget build(BuildContext context) {
-    final color = selected ? Theme.of(context).colorScheme.primary : const Color(0xFFA6AEC8);
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox.expand(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, color: color, size: 24),
-        const SizedBox(height: 3),
-        Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
-      ])),
-    );
+    final color = selected ? activeColor : mutedColor;
+    return InkWell(onTap: onTap, child: SizedBox(height: 68, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, size: 23, color: color), const SizedBox(height: 3),
+      Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+    ])));
   }
 }
 
