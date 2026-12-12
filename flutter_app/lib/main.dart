@@ -178,7 +178,7 @@ Future<void> syncReminder() async {
       'Несколько минут практики помогут сохранить серию.',
       next,
       const NotificationDetails(android: AndroidNotificationDetails(
-        'word_cards_reminders', 'Напоминания Word Cards',
+        'word_cards_reminders', 'Напоминания Flincy',
         channelDescription: 'Ежедневные напоминания о повторении слов',
         importance: Importance.defaultImportance, priority: Priority.defaultPriority)),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -196,12 +196,31 @@ Future<bool> askConfirm(BuildContext context, String title, String message) asyn
   ))) ?? false;
 }
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await app.load();
-  await initNotifications();
-  await syncReminder();
+  // Render the native app immediately. Optional services must never block
+  // Flutter's first frame or leave Android stuck on its launch screen.
   runApp(const WordCardsApp());
+  unawaited(_initializeFlincy());
+}
+
+Future<void> _initializeFlincy() async {
+  try {
+    await app.load();
+  } catch (error, stack) {
+    debugPrint('Flincy data initialization failed: $error\\n$stack');
+    app.ready = true;
+    app.notifyListeners();
+  }
+
+  // Notifications are initialized only after the home screen can render.
+  // Permission is requested later, only when the user enables reminders.
+  try {
+    await initNotifications();
+    await syncReminder();
+  } catch (error, stack) {
+    debugPrint('Flincy notifications initialization failed: $error\\n$stack');
+  }
 }
 
 class WordCardsApp extends StatelessWidget {
@@ -213,7 +232,7 @@ class WordCardsApp extends StatelessWidget {
     final dark = ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark), scaffoldBackgroundColor: const Color(0xFF0A092D), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0A092D), elevation: 0));
     final mode = s['theme'] == 'light' ? ThemeMode.light : s['theme'] == 'auto' ? ThemeMode.system : ThemeMode.dark;
     final scale = s['fs'] == 'sm' ? .92 : s['fs'] == 'lg' ? 1.12 : 1.0;
-    return MaterialApp(debugShowCheckedModeBanner: false, title: 'Word Cards', theme: light, darkTheme: dark, themeMode: mode, builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child ?? const SizedBox()), home: const HomeShell());
+    return MaterialApp(debugShowCheckedModeBanner: false, title: 'Flincy', theme: light, darkTheme: dark, themeMode: mode, builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child ?? const SizedBox()), home: const HomeShell());
   });
 }
 
@@ -283,7 +302,13 @@ class _HomeShellState extends State<HomeShell> {
   void openStats() => Navigator.push(context, MaterialPageRoute(builder: (_) => const StatsPage()));
   void openSettings() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage()));
   @override Widget build(BuildContext context) {
-    if (!app.ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!app.ready) return Scaffold(
+      body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Flincy', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+        const SizedBox(height: 22),
+        const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5)),
+      ])),
+    );
     final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
     final muted = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
     return Scaffold(
@@ -811,7 +836,7 @@ class _SettingsPageState extends State<SettingsPage> {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Данные восстановлены')));
         }
       } catch (_) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Вставленный текст не является резервной копией Word Cards')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Вставленный текст не является резервной копией Flincy')));
       }
     }
     controller.dispose();
@@ -829,6 +854,14 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(title: const Text('Цель на день'), trailing: DropdownButton<int>(value: (s['goal'] as num?)?.toInt() ?? 20, items: [10,20,50,100].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(), onChanged: (v) => setValue('goal', v))),
         const Divider(), const Text('НАПОМИНАНИЯ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
         SwitchListTile(value: notif['on'] == true, onChanged: (v) async {
+          if (v) {
+            final androidPlugin = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+            final granted = await androidPlugin?.requestNotificationsPermission();
+            if (granted == false) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Разрешение на уведомления не предоставлено')));
+              return;
+            }
+          }
           final n = Map<String, dynamic>.from(notif); n['on'] = v; n['h'] ??= 20; n['m'] ??= 0; n['d'] ??= [1,2,3,4,5,6,7];
           s['notif'] = n; await app.save(); await syncReminder(); if (mounted) setState(() {});
         }, title: const Text('Ежедневное напоминание'), subtitle: const Text('Уведомление о повторении слов')),
@@ -842,7 +875,7 @@ class _SettingsPageState extends State<SettingsPage> {
             notif['d'] = updated; await app.save(); await syncReminder(); setState(() {});
           })]),
           OutlinedButton(onPressed: () async {
-            await notifications.show(7000, 'Пора повторить слова', 'Это тестовое уведомление Word Cards.', const NotificationDetails(android: AndroidNotificationDetails('word_cards_reminders', 'Напоминания Word Cards')));
+            await notifications.show(7000, 'Пора повторить слова', 'Это тестовое уведомление Flincy.', const NotificationDetails(android: AndroidNotificationDetails('word_cards_reminders', 'Напоминания Flincy')));
           }, child: const Text('Проверить уведомление')),
         ],
         const Divider(), const Text('ОЗВУЧКА', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
@@ -876,7 +909,7 @@ class _SettingsPageState extends State<SettingsPage> {
             app.store.decks.clear(); app.store.log.clear(); await app.save(); if (mounted) Navigator.pop(context);
           }
         }, child: const Text('Удалить все данные')),
-        const SizedBox(height: 16), const Text('Word Cards · нативное офлайн-приложение'),
+        const SizedBox(height: 16), const Text('Flincy · нативное офлайн-приложение'),
       ]),
     );
   }
