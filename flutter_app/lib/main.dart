@@ -404,550 +404,179 @@ int _deckHue(String value) {
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.onSettings, required this.onStats});
-  final VoidCallback onSettings;
-  final VoidCallback onStats;
-
-  @override
-  State<LibraryPage> createState() => _LibraryPageState();
+  final VoidCallback onSettings, onStats;
+  @override State<LibraryPage> createState() => _LibraryPageState();
 }
-
 class _LibraryPageState extends State<LibraryPage> {
   String query = '';
+  int _hue(String value) {
+    var hash = 0;
+    for (final unit in value.codeUnits) { hash = (hash * 31 + unit) % 360; }
+    return hash;
+  }
+  Color _deckColor(String name, bool light) =>
+      HSLColor.fromAHSL(1, _hue(name).toDouble(), .45, light ? .86 : .24).toColor();
+  Color _deckIconColor(String name) =>
+      HSLColor.fromAHSL(1, _hue(name).toDouble(), .70, .62).toColor();
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: app,
-      builder: (context, _) {
-        final log = app.logFor();
-        final done = (log['k'] as int) + (log['d'] as int);
-        final goal = (app.store.settings['goal'] as num?)?.toInt() ?? 20;
-        final safeGoal = max(1, goal);
-        final progress = (done / safeGoal).clamp(0.0, 1.0).toDouble();
-        final accent =
-            palette[app.store.settings['accent']?.toString() ?? 'blue'] ??
-                palette['blue']!;
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        final hardCards = app.allCards.where((c) => c.hard).toList();
-        final matches = <({WordDeck deck, WordCard card})>[];
-        if (query.trim().isNotEmpty) {
-          final q = query.trim().toLowerCase();
-          for (final d in app.store.decks) {
-            for (final c in d.cards) {
-              if (c.en.toLowerCase().contains(q) ||
-                  c.tr.toLowerCase().contains(q)) {
-                matches.add((deck: d, card: c));
-              }
-            }
+  @override Widget build(BuildContext context) => AnimatedBuilder(animation: app, builder: (context, _) {
+    final log = app.logFor();
+    final done = (log['k'] as int) + (log['d'] as int);
+    final goal = (app.store.settings['goal'] as num?)?.toInt() ?? 20;
+    final safeGoal = goal <= 0 ? 20 : goal;
+    final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final surface = dark ? const Color(0xFF2E3856) : Colors.white;
+    final line = dark ? const Color(0xFF3A4466) : const Color(0xFFE0E4EF);
+    final muted = dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
+    final q = query.trim().toLowerCase();
+    final matches = <({WordDeck deck, WordCard card})>[];
+    if (q.isNotEmpty) {
+      for (final d in app.store.decks) {
+        for (final c in d.cards) {
+          if (c.en.toLowerCase().contains(q) || c.tr.toLowerCase().contains(q)) {
+            matches.add((deck: d, card: c));
           }
         }
-        final lastBackup =
-            (app.store.settings['lastBackup'] as num?)?.toInt() ?? 0;
-        final snooze =
-            (app.store.settings['bkSnooze'] as num?)?.toInt() ?? 0;
-        final total = app.total;
-        final showBackup = total >= 5 &&
-            DateTime.now().millisecondsSinceEpoch - lastBackup >=
-                7 * 86400000 &&
-            DateTime.now().millisecondsSinceEpoch >= snooze;
+      }
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lastBackup = (app.store.settings['lastBackup'] as num?)?.toInt() ?? 0;
+    final snooze = (app.store.settings['bkSnooze'] as num?)?.toInt() ?? 0;
+    final showBackup = app.total >= 5 && now - lastBackup >= 7 * 86400000 && now >= snooze;
+    final percent = (done / safeGoal).clamp(0.0, 1.0);
 
-        return SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: CustomScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Библиотека',
-                              style: TextStyle(
-                                fontSize: 28,
-                                height: 1.15,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Статистика',
-                            onPressed: widget.onStats,
-                            icon: const Icon(Icons.insights_rounded, size: 25),
-                          ),
-                          const SizedBox(width: 2),
-                          IconButton(
-                            tooltip: 'Настройки',
-                            onPressed: widget.onSettings,
-                            icon: const Icon(Icons.settings_rounded, size: 24),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    sliver: SliverToBoxAdapter(
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 18),
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [accent, const Color(0xFF1B1450)],
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Сегодня',
-                                    style: TextStyle(
-                                      color: Color(0xFFE4E6F5),
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$done / $goal',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 40,
-                                      height: 1.1,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  const Text(
-                                    'карточек пройдено',
-                                    style: TextStyle(
-                                      color: Color(0xFFE4E6F5),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(5),
-                                    child: LinearProgressIndicator(
-                                      value: progress,
-                                      minHeight: 4,
-                                      backgroundColor: Colors.white24,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 7,
-                                    children: [
-                                      _HomeHeroChip(
-                                        label: 'К повторению: ' + app.dueCount.toString(),
-                                      ),
-                                      _HomeHeroChip(
-                                        label: 'Серия: ' + app.streak.toString(),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: const Color(0xFF14142E),
-                                disabledBackgroundColor:
-                                    Colors.white.withOpacity(.5),
-                                disabledForegroundColor:
-                                    const Color(0xFF14142E).withOpacity(.5),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              onPressed: app.store.decks.isEmpty
-                                  ? null
-                                  : () => launchStudy(
-                                        context,
-                                        app.allCards
-                                            .where((c) => c.due == 0 || isDue(c))
-                                            .toList(),
-                                        mode: 'due',
-                                      ),
-                              child: const Text('Продолжить'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (showBackup)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                      sliver: SliverToBoxAdapter(
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: _homeSurface(context),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: _homeLine(context)),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Сделайте резервную копию',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      lastBackup > 0
-                                          ? 'Последняя была больше недели назад'
-                                          : 'Копий ещё не было',
-                                      style: TextStyle(
-                                        color: dark
-                                            ? const Color(0xFFA6AEC8)
-                                            : const Color(0xFF5B6283),
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              TextButton(
-                                onPressed: () async {
-                                  app.store.settings['bkSnooze'] =
-                                      DateTime.now()
-                                          .add(const Duration(days: 3))
-                                          .millisecondsSinceEpoch;
-                                  await app.save();
-                                },
-                                child: const Text('Позже'),
-                              ),
-                              TextButton(
-                                onPressed: widget.onSettings,
-                                child: const Text('Открыть'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: TextField(
-                        onChanged: (value) => setState(() => query = value),
-                        textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText: 'Поиск по слову или переводу',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          filled: true,
-                          fillColor: _homeSurface(context),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 13,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: _homeLine(context)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: _homeLine(context)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(
-                              color: accent,
-                              width: 1.6,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (query.trim().isNotEmpty)
-                    if (matches.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 32,
-                          ),
-                          child: Text(
-                            'Ничего не найдено',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Color(0xFFA6AEC8)),
-                          ),
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
-                        sliver: SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                              final item = matches[index];
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                decoration: BoxDecoration(
-                                  color: _homeSurface(context),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: _homeLine(context)),
-                                ),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          DeckPage(deck: item.deck),
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 13,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.card.en,
-                                          style: const TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(item.card.tr),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          item.deck.name,
-                                          style: TextStyle(
-                                            color: dark
-                                                ? const Color(0xFFA6AEC8)
-                                                : const Color(0xFF5B6283),
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                            childCount: matches.length,
-                          ),
-                        ),
-                      ),
-                  if (query.trim().isEmpty)
-                    if (app.store.decks.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(18, 38, 18, 24),
-                          child: Text(
-                            'Колод пока нет.\nСоздайте первую, чтобы добавить слова.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Color(0xFFA6AEC8),
-                              height: 1.6,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                        sliver: SliverGrid(
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) => _HomeDeckTile(
-                              deck: app.store.decks[index],
-                            ),
-                            childCount: app.store.decks.length,
-                          ),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            mainAxisExtent: 164,
-                          ),
-                        ),
-                      ),
-                  if (query.trim().isEmpty && hardCards.isNotEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(18, 2, 18, 28),
-                      sliver: SliverToBoxAdapter(
-                        child: OutlinedButton(
-                          onPressed: () => launchStudy(
-                            context,
-                            hardCards,
-                            mode: 'hard',
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor:
-                                Theme.of(context).colorScheme.onSurface,
-                            side: BorderSide(color: _homeLine(context)),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: Text('Трудные слова (' + hardCards.length.toString() + ')'),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+    return SafeArea(child: CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverPadding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 10), sliver: SliverToBoxAdapter(child: Row(children: [
+          const Expanded(child: Text('Библиотека', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900))),
+          IconButton(tooltip: 'Статистика', onPressed: widget.onStats, icon: const Icon(Icons.insights_rounded)),
+          IconButton(tooltip: 'Настройки', onPressed: widget.onSettings, icon: const Icon(Icons.tune_rounded)),
+        ]))),
+        SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 18), sliver: SliverToBoxAdapter(child: Container(
+          margin: const EdgeInsets.only(bottom: 18), padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [accent, const Color(0xFF0A092D)]), borderRadius: BorderRadius.circular(24)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Сегодня', style: TextStyle(color: Color(0xFFE4E6F5), fontSize: 14)),
+              Text('$done / $safeGoal', style: const TextStyle(color: Colors.white, fontSize: 40, height: 1.12, fontWeight: FontWeight.w900)),
+              const Text('карточек пройдено', style: TextStyle(color: Color(0xFFE4E6F5), fontSize: 13)),
+              const SizedBox(height: 9),
+              ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: percent, minHeight: 4, backgroundColor: Colors.white.withOpacity(.25), color: Colors.white)),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 7, children: [
+                _HomeChip(label: 'К повторению: ' + app.dueCount.toString()),
+                _HomeChip(label: 'Серия: ' + app.streak.toString()),
+              ]),
+            ])),
+            const SizedBox(width: 10),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF14142E),
+                disabledBackgroundColor: Colors.white.withOpacity(.55), disabledForegroundColor: const Color(0xFF41415B),
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              onPressed: app.store.decks.isEmpty ? null : () => launchStudy(context, app.allCards.where(isDue).toList(), mode: 'due'),
+              child: const Text('Продолжить'),
             ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _HomeHeroChip extends StatelessWidget {
-  const _HomeHeroChip({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(.16),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      );
-}
-
-class _HomeDeckTile extends StatelessWidget {
-  const _HomeDeckTile({required this.deck});
-  final WordDeck deck;
-
-  @override
-  Widget build(BuildContext context) {
-    final hue = _deckHue(deck.name).toDouble();
-    final light = Theme.of(context).brightness == Brightness.light;
-    final gradientStart = HSLColor.fromAHSL(
-      1,
-      hue,
-      light ? .70 : .45,
-      light ? .86 : .24,
-    ).toColor();
-    final iconColor = HSLColor.fromAHSL(1, hue, .70, .62).toColor();
-    final surface = light ? Colors.white : _homeSurface(context);
-    final border = _homeLine(context);
-    final learned = deck.cards.where((c) => c.st == 1).length;
-    final percent = deck.cards.isEmpty ? 0.0 : learned / deck.cards.length;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => DeckPage(deck: deck)),
-        ),
-        child: Ink(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [gradientStart, surface],
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: border.withOpacity(light ? .7 : .35)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: iconColor,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.auto_stories_rounded,
-                  color: Color(0xFF10102A),
-                  size: 22,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                deck.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  height: 1.2,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
+          ]),
+        ))),
+        if (showBackup) SliverPadding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 8), sliver: SliverToBoxAdapter(child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: line.withOpacity(.65))),
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Сделайте резервную копию', style: TextStyle(fontWeight: FontWeight.w900)),
               const SizedBox(height: 3),
-              Text(
-                deck.cards.length.toString() + ' ' + pluralCards(deck.cards.length),
-                style: TextStyle(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFFA6AEC8)
-                      : const Color(0xFF5B6283),
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(5),
-                child: LinearProgressIndicator(
-                  value: percent.clamp(0.0, 1.0).toDouble(),
-                  minHeight: 4,
-                  backgroundColor: light
-                      ? const Color(0xFFE8EBF7)
-                      : const Color(0xFF212243),
-                  color: const Color(0xFF18AE79),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+              Text(lastBackup > 0 ? 'Последняя была больше недели назад' : 'Копий ещё не было', style: TextStyle(color: muted, fontSize: 12)),
+            ])),
+            TextButton(onPressed: () async {
+              app.store.settings['bkSnooze'] = DateTime.now().add(const Duration(days: 3)).millisecondsSinceEpoch;
+              await app.save();
+            }, child: const Text('Позже')),
+            TextButton(onPressed: widget.onSettings, child: const Text('Открыть')),
+          ]),
+        ))),
+        SliverPadding(padding: const EdgeInsets.fromLTRB(18, 10, 18, 12), sliver: SliverToBoxAdapter(child: TextField(
+          onChanged: (v) => setState(() => query = v),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'Поиск по слову или переводу',
+            filled: true, fillColor: surface, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: line)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: line)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: accent, width: 1.5))),
+        ))),
+        if (q.isNotEmpty) if (matches.isEmpty)
+          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(30), child: Text('Ничего не найдено', textAlign: TextAlign.center)))
+        else SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 18), sliver: SliverList(delegate: SliverChildBuilderDelegate((context, index) {
+          final item = matches[index];
+          return Padding(padding: const EdgeInsets.only(bottom: 10), child: Material(color: surface, borderRadius: BorderRadius.circular(16),
+            child: InkWell(borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: item.deck))),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item.card.en, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 3), Text(item.card.tr),
+                const SizedBox(height: 3), Text(item.deck.name, style: TextStyle(color: muted, fontSize: 12)),
+              ])),
+            ),
+          ));
+        }, childCount: matches.length))),
+        if (q.isEmpty) if (app.store.decks.isEmpty)
+          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(12, 35, 12, 45), child: Center(child: Text(
+            'Колоды пока нет.\nСоздайте первую, чтобы добавить слова.',
+            textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFA6AEC8), height: 1.6),
+          ))))
+        else SliverPadding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 14), sliver: SliverGrid(
+          delegate: SliverChildBuilderDelegate((context, index) => _DeckTile(
+            deck: app.store.decks[index],
+            background: _deckColor(app.store.decks[index].name, !dark),
+            iconColor: _deckIconColor(app.store.decks[index].name),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: app.store.decks[index]))),
+          ), childCount: app.store.decks.length),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.48),
+        )),
+        if (q.isEmpty && app.hardCount > 0) SliverPadding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 28), sliver: SliverToBoxAdapter(child: OutlinedButton.icon(
+          onPressed: () => launchStudy(context, app.allCards.where((c) => c.hard).toList(), mode: 'hard'),
+          icon: const Icon(Icons.flag_rounded), label: Text('Трудные слова (' + app.hardCount.toString() + ')'),
+          style: OutlinedButton.styleFrom(foregroundColor: accent, side: BorderSide(color: line),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+        ))),
+      ],
+    ));
+  });
+}
+class _HomeChip extends StatelessWidget {
+  const _HomeChip({required this.label});
+  final String label;
+  @override Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(999)),
+    child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+  );
+}
+class _DeckTile extends StatelessWidget {
+  const _DeckTile({required this.deck, required this.background, required this.iconColor, required this.onTap});
+  final WordDeck deck; final Color background, iconColor; final VoidCallback onTap;
+  @override Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = dark ? const Color(0xFFF6F7FB) : const Color(0xFF20243A);
+    final muted = dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
+    final progress = deck.cards.isEmpty ? 0.0 : deck.cards.where((c) => c.st == 1).length / deck.cards.length;
+    return Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(width: 40, height: 40, decoration: BoxDecoration(color: iconColor, borderRadius: BorderRadius.circular(12)),
+          child: const Icon(Icons.menu_book_rounded, color: Color(0xFF10102A), size: 22)),
+        const Spacer(),
+        Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: foreground, fontSize: 18, fontWeight: FontWeight.w900, height: 1.12)),
+        const SizedBox(height: 4),
+        Text(deck.cards.length.toString() + ' ' + pluralCards(deck.cards.length), style: TextStyle(color: muted, fontSize: 12)),
+        const SizedBox(height: 8),
+        ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: progress, minHeight: 4,
+          backgroundColor: dark ? const Color(0xFF212243) : Colors.black.withOpacity(.08), color: const Color(0xFF18AE79))),
+      ]))),
     );
   }
 }
