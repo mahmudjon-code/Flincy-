@@ -318,48 +318,6 @@ class _LibraryNavItem extends StatelessWidget {
   }
 }
 
-Color _homeSurface(BuildContext context) {
-  if (Theme.of(context).brightness == Brightness.light) {
-    return const Color(0xFFFFFFFF);
-  }
-  const surfaces = <String, Color>{
-    'blue': Color(0xFF2E3856),
-    'gold': Color(0xFF3A3120),
-    'green': Color(0xFF1F3A2E),
-    'red': Color(0xFF3D2226),
-    'violet': Color(0xFF36285A),
-    'teal': Color(0xFF17403C),
-    'pink': Color(0xFF402133),
-    'orange': Color(0xFF3D2A18),
-    'sky': Color(0xFF1C3550),
-    'lime': Color(0xFF2E4018),
-    'graphite': Color(0xFF2A2F3A),
-  };
-  return surfaces[app.store.settings['accent']?.toString() ?? 'blue'] ??
-      surfaces['blue']!;
-}
-
-Color _homeLine(BuildContext context) {
-  if (Theme.of(context).brightness == Brightness.light) {
-    return const Color(0xFFD4D9EC);
-  }
-  const lines = <String, Color>{
-    'blue': Color(0xFF3A4466),
-    'gold': Color(0xFF54472C),
-    'green': Color(0xFF2C5240),
-    'red': Color(0xFF583238),
-    'violet': Color(0xFF4C3B7A),
-    'teal': Color(0xFF266158),
-    'pink': Color(0xFF5F3350),
-    'orange': Color(0xFF5C4128),
-    'sky': Color(0xFF2D4E72),
-    'lime': Color(0xFF44602A),
-    'graphite': Color(0xFF3D4454),
-  };
-  return lines[app.store.settings['accent']?.toString() ?? 'blue'] ??
-      lines['blue']!;
-}
-
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.onSettings, required this.onStats});
   final VoidCallback onSettings, onStats;
