@@ -1,4 +1,4 @@
-name: Build Word Cards Flutter APK
+name: Build Flincy Flutter APK
 on:
   push:
     branches: [flutter-native, flutter-exact-port]
@@ -30,7 +30,7 @@ jobs:
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           if manifest.exists():
               s = manifest.read_text()
-              s = re.sub(r'android:label="[^"]*"', 'android:label="Word Cards"', s, count=1)
+              s = re.sub(r'android:label="[^"]*"', 'android:label="Flincy"', s, count=1)
               for permission in ["android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
                   if permission not in s:
                       s = s.replace("<application", f'<uses-permission android:name="{permission}" />\n    <application', 1)
@@ -120,5 +120,5 @@ jobs:
         run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: Word-Cards-android-release
+          name: Flincy-android-release
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
