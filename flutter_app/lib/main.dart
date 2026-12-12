@@ -217,18 +217,61 @@ class WordCardsApp extends StatelessWidget {
   });
 }
 
-class HomeShell extends StatefulWidget { const HomeShell({super.key}); @override State<HomeShell> createState()=>_HomeShellState(); }
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+  @override State<HomeShell> createState() => _HomeShellState();
+}
 class _HomeShellState extends State<HomeShell> {
-  int tab=0;
+  int tab = 0;
   @override Widget build(BuildContext context) {
-    if (!app.ready) return const Scaffold(body: Center(child:CircularProgressIndicator()));
+    if (!app.ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-      body: IndexedStack(index:tab, children:[LibraryPage(onSettings:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const SettingsPage())), onStats:()=>setState(()=>tab=2)), const LevelsPage(), const StatsPage()]),
-      floatingActionButton: tab==0 ? FloatingActionButton(onPressed:()=>createDeck(context), child:const Icon(Icons.add)) : null,
-      bottomNavigationBar: NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [
-        NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Колоды'),
-        NavigationDestination(icon:Icon(Icons.layers_outlined),label:'Уровни'),
-        NavigationDestination(icon:Icon(Icons.insights_outlined),label:'Статистика')]),
+      body: IndexedStack(index: tab, children: [
+        LibraryPage(
+          onSettings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage())),
+          onStats: () => setState(() => tab = 2),
+        ),
+        const LevelsPage(),
+        const StatsPage(),
+      ]),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          height: 68,
+          decoration: BoxDecoration(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            border: Border(top: BorderSide(color: Theme.of(context).dividerColor.withOpacity(.65))),
+          ),
+          child: Row(children: [
+            Expanded(child: _HomeNavItem(icon: Icons.grid_view_rounded, label: 'Колоды', selected: tab == 0, onTap: () => setState(() => tab = 0))),
+            Expanded(child: Center(child: SizedBox(
+              width: 58, height: 58,
+              child: FloatingActionButton(
+                heroTag: 'home_add_deck',
+                elevation: 7,
+                onPressed: () => createDeck(context),
+                child: const Icon(Icons.add, size: 29),
+              ),
+            ))),
+            Expanded(child: _HomeNavItem(icon: Icons.layers_outlined, label: 'Уровни', selected: tab == 1, onTap: () => setState(() => tab = 1))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+class _HomeNavItem extends StatelessWidget {
+  const _HomeNavItem({required this.icon, required this.label, required this.selected, required this.onTap});
+  final IconData icon; final String label; final bool selected; final VoidCallback onTap;
+  @override Widget build(BuildContext context) {
+    final color = selected ? Theme.of(context).colorScheme.primary : const Color(0xFFA6AEC8);
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox.expand(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: color, size: 24),
+        const SizedBox(height: 3),
+        Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+      ])),
     );
   }
 }
@@ -248,28 +291,292 @@ void launchStudy(BuildContext context, List<WordCard> cards, {WordDeck? deck, St
 }
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key,required this.onSettings,required this.onStats});
-  final VoidCallback onSettings,onStats;
-  @override State<LibraryPage> createState()=>_LibraryPageState();
+  const LibraryPage({super.key, required this.onSettings, required this.onStats});
+  final VoidCallback onSettings, onStats;
+  @override State<LibraryPage> createState() => _LibraryPageState();
 }
-class _LibraryPageState extends State<LibraryPage>{String query='';
- @override Widget build(BuildContext context)=>AnimatedBuilder(animation:app,builder:(context,_) {
-  final log=app.logFor(),done=(log['k'] as int)+(log['d'] as int),goal=(app.store.settings['goal'] as num?)?.toInt()??20;
-  final matches=<({WordDeck deck,WordCard card})>[];
-  if(query.trim().isNotEmpty){for(final d in app.store.decks){for(final c in d.cards){if(c.en.toLowerCase().contains(query.toLowerCase())||c.tr.toLowerCase().contains(query.toLowerCase()))matches.add((deck:d,card:c));}}}
-  return SafeArea(child:CustomScrollView(slivers:[
-   SliverPadding(padding:const EdgeInsets.fromLTRB(18,12,18,10),sliver:SliverToBoxAdapter(child:Row(children:[const Expanded(child:Text('Библиотека',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900))),IconButton(onPressed:widget.onStats,icon:const Icon(Icons.insights)),IconButton(onPressed:widget.onSettings,icon:const Icon(Icons.settings))]))),
-   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:18),sliver:SliverToBoxAdapter(child:Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(colors:[palette[app.store.settings['accent']??'blue']!,const Color(0xFF1B1450)]),borderRadius:BorderRadius.circular(24)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('СЕГОДНЯ',style:TextStyle(color:Colors.white70)),Text('$done / $goal',style:const TextStyle(color:Colors.white,fontSize:38,fontWeight:FontWeight.w900)),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:(done/goal).clamp(0,1).toDouble(),minHeight:7,backgroundColor:Colors.white24,color:Colors.white)),const SizedBox(height:9),Text('К повторению: ${app.dueCount}  ·  Серия: ${app.streak} дней',style:const TextStyle(color:Colors.white70)),const SizedBox(height:10),FilledButton.tonal(onPressed:app.dueCount==0?null:()=>launchStudy(context,app.allCards.where(isDue).toList(),mode:'due'),child:const Text('Продолжить повторение'))])))),
-   if (app.total >= 5 && DateTime.now().millisecondsSinceEpoch - ((app.store.settings['lastBackup'] as num?)?.toInt() ?? 0) >= 7 * 86400000 && DateTime.now().millisecondsSinceEpoch >= ((app.store.settings['bkSnooze'] as num?)?.toInt() ?? 0))
-     SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,8),sliver:SliverToBoxAdapter(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Защитите свои слова',style:TextStyle(fontWeight:FontWeight.w900)),const SizedBox(height:4),const Text('Создайте резервную копию, чтобы не потерять колоды и прогресс.'),Wrap(spacing:8,children:[TextButton(onPressed:()=>exportBackup(context),child:const Text('Создать копию')),TextButton(onPressed:()async{app.store.settings['bkSnooze']=DateTime.now().add(const Duration(days:3)).millisecondsSinceEpoch;await app.save();},child:const Text('Напомнить через 3 дня'))])])))),
-   SliverPadding(padding:const EdgeInsets.all(18),sliver:SliverToBoxAdapter(child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск по слову или переводу')))),
-   if(query.isNotEmpty)SliverList(delegate:SliverChildBuilderDelegate((c,i){final x=matches[i];return ListTile(title:Text(x.card.en),subtitle:Text('${x.card.tr} · ${x.deck.name}'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckPage(deck:x.deck))));},childCount:matches.length)),
-   if(query.isEmpty)SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,100),sliver:app.store.decks.isEmpty?const SliverToBoxAdapter(child:Padding(padding:EdgeInsets.all(35),child:Text('Колоды пока нет. Нажмите +, чтобы создать первую.',textAlign:TextAlign.center))):SliverGrid(delegate:SliverChildBuilderDelegate((c,i)=>_DeckTile(deck:app.store.decks[i]),childCount:app.store.decks.length),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.03))),
-   if(query.isEmpty&&app.hardCount>0)SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,30),sliver:SliverToBoxAdapter(child:OutlinedButton.icon(onPressed:()=>launchStudy(context,app.allCards.where((c)=>c.hard).toList(),mode:'hard'),icon:const Icon(Icons.flag),label:Text('Трудные слова (${app.hardCount})')))),
-  ]));
- });
+class _LibraryPageState extends State<LibraryPage> {
+  String query = '';
+
+  int _hue(String value) {
+    var x = 0;
+    for (final unit in value.codeUnits) {
+      x = (x * 31 + unit) % 360;
+    }
+    return x;
+  }
+
+  bool get _backupReminder {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = (app.store.settings['lastBackup'] as num?)?.toInt() ?? 0;
+    final snooze = (app.store.settings['bkSnooze'] as num?)?.toInt() ?? 0;
+    return app.total >= 5 && now - last >= 7 * 86400000 && now >= snooze;
+  }
+
+  Future<void> _snoozeBackup() async {
+    app.store.settings['bkSnooze'] = DateTime.now().add(const Duration(days: 3)).millisecondsSinceEpoch;
+    await app.save();
+  }
+
+  @override Widget build(BuildContext context) => AnimatedBuilder(
+    animation: app,
+    builder: (context, _) {
+      final log = app.logFor();
+      final done = (log['k'] as int) + (log['d'] as int);
+      final goal = (app.store.settings['goal'] as num?)?.toInt() ?? 20;
+      final progress = (done / goal).clamp(0.0, 1.0).toDouble();
+      final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
+      final bg = Theme.of(context).scaffoldBackgroundColor;
+      final surface = Theme.of(context).colorScheme.surfaceContainerHigh;
+      final textColor = Theme.of(context).colorScheme.onSurface;
+      final matches = <({WordDeck deck, WordCard card})>[];
+      if (query.trim().isNotEmpty) {
+        final q = query.trim().toLowerCase();
+        for (final deck in app.store.decks) {
+          for (final card in deck.cards) {
+            if (card.en.toLowerCase().contains(q) || card.tr.toLowerCase().contains(q)) {
+              matches.add((deck: deck, card: card));
+            }
+          }
+        }
+      }
+
+      return SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+              sliver: SliverToBoxAdapter(
+                child: Row(children: [
+                  const Expanded(child: Text('Библиотека', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900))),
+                  IconButton(tooltip: 'Статистика', onPressed: widget.onStats, icon: const Icon(Icons.bar_chart_rounded)),
+                  IconButton(tooltip: 'Настройки', onPressed: widget.onSettings, icon: const Icon(Icons.settings_outlined)),
+                ]),
+              ),
+            ),
+
+            // Daily progress hero — same hierarchy and information as the HTML home screen.
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              sliver: SliverToBoxAdapter(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [accent, const Color(0xFF0A092D)],
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Сегодня', style: TextStyle(color: Color(0xFFE4E6F5), fontSize: 14)),
+                        const SizedBox(height: 2),
+                        Text('$done / $goal', style: const TextStyle(color: Colors.white, fontSize: 40, height: 1.1, fontWeight: FontWeight.w800)),
+                        const Text('карточек пройдено', style: TextStyle(color: Color(0xFFE4E6F5), fontSize: 14)),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(5),
+                          child: LinearProgressIndicator(value: progress, minHeight: 4, backgroundColor: Colors.white.withOpacity(.25), color: Colors.white),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          _HeroChip(label: 'К повторению: ${app.dueCount}'),
+                          _HeroChip(label: 'Серия: ${app.streak}'),
+                        ]),
+                      ])),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF14142E),
+                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: app.store.decks.isEmpty
+                          ? null
+                          : () => launchStudy(context, app.allCards.where(isDue).toList(), mode: 'due'),
+                        child: const Text('Продолжить', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            if (_backupReminder)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                sliver: SliverToBoxAdapter(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(18)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('Сделайте резервную копию', style: TextStyle(fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 3),
+                      Text(
+                        ((app.store.settings['lastBackup'] as num?)?.toInt() ?? 0) == 0
+                          ? 'Копий ещё не было'
+                          : 'Последняя была больше недели назад',
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, children: [
+                        TextButton(onPressed: () => exportBackup(context), child: const Text('Открыть')),
+                        TextButton(onPressed: _snoozeBackup, child: const Text('Позже')),
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+              sliver: SliverToBoxAdapter(
+                child: TextField(
+                  onChanged: (value) => setState(() => query = value),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Поиск по слову или переводу',
+                    filled: true,
+                    fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+                  ),
+                ),
+              ),
+            ),
+
+            if (query.trim().isNotEmpty)
+              if (matches.isEmpty)
+                const SliverToBoxAdapter(child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 18, vertical: 30),
+                  child: Text('Ничего не найдено', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFA6AEC8))),
+                ))
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  sliver: SliverList(delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final result = matches[index];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: Theme.of(context).dividerColor.withOpacity(.5))),
+                        child: ListTile(
+                          title: Text(result.card.en, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text('${result.card.tr}\n${result.deck.name}'),
+                          isThreeLine: true,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: result.deck))),
+                        ),
+                      );
+                    },
+                    childCount: matches.length,
+                  )),
+                ),
+
+            if (query.trim().isEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                sliver: app.store.decks.isEmpty
+                  ? const SliverToBoxAdapter(child: Padding(
+                      padding: EdgeInsets.fromLTRB(10, 36, 10, 36),
+                      child: Text('Колод пока нет.\nСоздайте первую, чтобы добавить слова.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFA6AEC8), height: 1.5)),
+                    ))
+                  : SliverGrid(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => _DeckTile(
+                          deck: app.store.decks[index],
+                          hue: _hue(app.store.decks[index].name),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: app.store.decks[index]))),
+                        ),
+                        childCount: app.store.decks.length,
+                      ),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.0,
+                      ),
+                    ),
+              ),
+
+            if (query.trim().isEmpty && app.hardCount > 0)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 30),
+                sliver: SliverToBoxAdapter(
+                  child: OutlinedButton.icon(
+                    onPressed: () => launchStudy(context, app.allCards.where((card) => card.hard).toList(), mode: 'hard'),
+                    icon: const Icon(Icons.flag_outlined),
+                    label: Text('Трудные слова (${app.hardCount})'),
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
-class _DeckTile extends StatelessWidget{const _DeckTile({required this.deck});final WordDeck deck;@override Widget build(BuildContext context){final p=deck.cards.isEmpty?0.0:deck.cards.where((c)=>c.st==1).length/deck.cards.length;return InkWell(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckPage(deck:deck))),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.style_rounded,size:28),const Spacer(),Text(deck.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),maxLines:2,overflow:TextOverflow.ellipsis),Text('${deck.cards.length} ${pluralCards(deck.cards.length)}',style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:8),LinearProgressIndicator(value:p)])));}}
+
+class _HeroChip extends StatelessWidget {
+  const _HeroChip({required this.label});
+  final String label;
+  @override Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(999)),
+    child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+  );
+}
+
+class _DeckTile extends StatelessWidget {
+  const _DeckTile({required this.deck, required this.hue, required this.onTap});
+  final WordDeck deck;
+  final int hue;
+  final VoidCallback onTap;
+  @override Widget build(BuildContext context) {
+    final learned = deck.cards.where((card) => card.st == 1).length;
+    final progress = deck.cards.isEmpty ? 0.0 : learned / deck.cards.length;
+    final light = Theme.of(context).brightness == Brightness.light;
+    final top = HSLColor.fromAHSL(1, hue.toDouble(), .45, light ? .86 : .24).toColor();
+    final iconBg = HSLColor.fromAHSL(1, hue.toDouble(), .70, light ? .84 : .62).toColor();
+    final bottom = Theme.of(context).colorScheme.surface;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [top, bottom]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 40, height: 40,
+              decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
+              child: Icon(Icons.style_rounded, color: light ? const Color(0xFF10102A) : const Color(0xFF10102A), size: 23),
+            ),
+            const Spacer(),
+            Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, height: 1.15, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 3),
+            Text('${deck.cards.length} ${pluralCards(deck.cards.length)}', style: TextStyle(color: light ? Colors.black54 : const Color(0xFFA6AEC8), fontSize: 13)),
+            const SizedBox(height: 8),
+            ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
+              value: progress, minHeight: 4, backgroundColor: light ? Colors.black12 : const Color(0xFF212243),
+              color: Theme.of(context).colorScheme.primary,
+            )),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 class DeckPage extends StatefulWidget{const DeckPage({super.key,required this.deck});final WordDeck deck;@override State<DeckPage> createState()=>_DeckPageState();}
 class _DeckPageState extends State<DeckPage>{String filter='all',level='',query='';String sort='orig';bool selecting=false;final selected=<String>{};
