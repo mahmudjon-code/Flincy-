@@ -217,6 +217,63 @@ class WordCardsApp extends StatelessWidget {
   });
 }
 
+Future<void> createDeck(BuildContext context) async {
+  final name = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Новая колода'),
+      content: TextField(
+        controller: name,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Название колоды'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('Создать'),
+        ),
+      ],
+    ),
+  );
+  if (ok == true && name.text.trim().isNotEmpty) {
+    app.store.decks.insert(
+      0,
+      WordDeck(id: uid(), name: name.text.trim()),
+    );
+    await app.save();
+  }
+  name.dispose();
+}
+
+void launchStudy(
+  BuildContext context,
+  List<WordCard> cards, {
+  WordDeck? deck,
+  String mode = 'all',
+}) {
+  if (cards.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Нет карточек для занятия')),
+    );
+    return;
+  }
+  final list = cards.toList();
+  if (app.store.settings['shuffle'] != false) {
+    list.shuffle();
+  }
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => StudyPage(cards: list, deck: deck, mode: mode),
+    ),
+  );
+}
+
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
   @override
@@ -392,14 +449,6 @@ Color _homeLine(BuildContext context) {
   };
   return lines[app.store.settings['accent']?.toString() ?? 'blue'] ??
       lines['blue']!;
-}
-
-int _deckHue(String value) {
-  var x = 0;
-  for (final rune in value.runes) {
-    x = (x * 31 + rune) % 360;
-  }
-  return x;
 }
 
 class LibraryPage extends StatefulWidget {
