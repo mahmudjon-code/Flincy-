@@ -207,21 +207,20 @@ void main() {
 }
 
 Future<void> _initializeFlincy() async {
+  // The app uses local storage only. Never let a stalled platform-channel
+  // response keep the user on the launch spinner indefinitely.
   try {
-    await app.load();
+    await app.load().timeout(const Duration(seconds: 3));
+  } on TimeoutException {
+    debugPrint('Flincy local storage initialization timed out; opening with an empty local store.');
+    app.markReady();
   } catch (error, stack) {
     debugPrint('Flincy data initialization failed: $error\\n$stack');
     app.markReady();
   }
 
-  // Notifications are initialized only after the home screen can render.
-  // Permission is requested later, only when the user enables reminders.
-  try {
-    await initNotifications();
-    await syncReminder();
-  } catch (error, stack) {
-    debugPrint('Flincy notifications initialization failed: $error\\n$stack');
-  }
+  // Notifications are optional and are initialized only after the user
+  // explicitly enables them in Settings. They are not needed to open Flincy.
 }
 
 class WordCardsApp extends StatelessWidget {
@@ -856,15 +855,23 @@ class _SettingsPageState extends State<SettingsPage> {
         const Divider(), const Text('НАПОМИНАНИЯ', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.grey)),
         SwitchListTile(value: notif['on'] == true, onChanged: (v) async {
           if (v) {
-            final androidPlugin = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-            final granted = await androidPlugin?.requestNotificationsPermission();
-            if (granted == false) {
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Разрешение на уведомления не предоставлено')));
+            try {
+              await initNotifications();
+              final androidPlugin = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+              final granted = await androidPlugin?.requestNotificationsPermission();
+              if (granted == false) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Разрешение на уведомления не предоставлено')));
+                return;
+              }
+            } catch (error) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Не удалось включить уведомления: $error')));
               return;
             }
           }
           final n = Map<String, dynamic>.from(notif); n['on'] = v; n['h'] ??= 20; n['m'] ??= 0; n['d'] ??= [1,2,3,4,5,6,7];
-          s['notif'] = n; await app.save(); await syncReminder(); if (mounted) setState(() {});
+          s['notif'] = n; await app.save();
+          if (v) { await syncReminder(); } else { try { await notifications.cancelAll(); } catch (_) {} }
+          if (mounted) setState(() {});
         }, title: const Text('Ежедневное напоминание'), subtitle: const Text('Уведомление о повторении слов')),
         if (notif['on'] == true) ...[
           ListTile(title: const Text('Время'), trailing: TextButton(onPressed: () async {
