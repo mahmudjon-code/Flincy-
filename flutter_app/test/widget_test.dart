@@ -7,6 +7,7 @@ void main() {
     await tester.pumpWidget(const WordCardsApp());
     await tester.pump();
     expect(find.byType(MaterialApp), findsOneWidget);
-    expect(find.text('Flincy'), findsOneWidget);\n    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Flincy'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 }
