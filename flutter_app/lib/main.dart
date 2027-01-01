@@ -15,6 +15,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:vibration/vibration.dart';
 
 import 'word_models.dart';
+import 'flincy_theme.dart';
 
 const levels = <String>[
   'A1','A2','B1','B2','C1','C2','A1–A2','A2–B1','B1–B2','B2–C1','C1–C2','IELTS фразы'
@@ -228,8 +229,8 @@ class WordCardsApp extends StatelessWidget {
   @override Widget build(BuildContext context) => AnimatedBuilder(animation: app, builder: (context, _) {
     final s = app.store.settings;
     final seed = palette[s['accent'] ?? 'blue'] ?? palette['blue']!;
-    final light = ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light), scaffoldBackgroundColor: const Color(0xFFF3F4FB), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF3F4FB), elevation: 0));
-    final dark = ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark), scaffoldBackgroundColor: const Color(0xFF0A092D), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0A092D), elevation: 0));
+    final light = FlincyTheme.light(seed);
+    final dark = FlincyTheme.dark(seed);
     final mode = s['theme'] == 'light' ? ThemeMode.light : s['theme'] == 'auto' ? ThemeMode.system : ThemeMode.dark;
     final scale = s['fs'] == 'sm' ? .92 : s['fs'] == 'lg' ? 1.12 : 1.0;
     return MaterialApp(debugShowCheckedModeBanner: false, title: 'Flincy', theme: light, darkTheme: dark, themeMode: mode, builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child ?? const SizedBox()), home: const HomeShell());
