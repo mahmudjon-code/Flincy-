@@ -24,6 +24,8 @@ jobs:
         run: flutter create . --platforms android --org com.mahmudjon
       - name: Resolve packages
         run: flutter pub get
+      - name: Run Flutter tests
+        run: flutter test
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
       - name: Build release APK
