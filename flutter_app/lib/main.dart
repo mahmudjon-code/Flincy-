@@ -21,7 +21,7 @@ const levels = <String>[
   'A1','A2','B1','B2','C1','C2','A1–A2','A2–B1','B1–B2','B2–C1','C1–C2','IELTS фразы'
 ];
 const palette = <String, Color>{
-  'blue': Color(0xFF4255FF), 'gold': Color(0xFFE3B341), 'green': Color(0xFF18AE79),
+  'blue': Color(0xFF4255FF), 'gold': Color(0xFFE3B341), 'green': Color(0xFF087F5B),
   'red': Color(0xFFE5484D), 'violet': Color(0xFF8B5CF6), 'teal': Color(0xFF14B8A6),
   'pink': Color(0xFFEC4899), 'orange': Color(0xFFF97316), 'sky': Color(0xFF38BDF8),
   'lime': Color(0xFF84CC16), 'graphite': Color(0xFF94A3B8),
@@ -228,7 +228,7 @@ class WordCardsApp extends StatelessWidget {
   const WordCardsApp({super.key});
   @override Widget build(BuildContext context) => AnimatedBuilder(animation: app, builder: (context, _) {
     final s = app.store.settings;
-    final seed = palette[s['accent'] ?? 'blue'] ?? palette['blue']!;
+    final seed = palette[s['accent'] ?? 'green'] ?? palette['green']!;
     final light = FlincyTheme.light(seed);
     final dark = FlincyTheme.dark(seed);
     final mode = s['theme'] == 'light' ? ThemeMode.light : s['theme'] == 'auto' ? ThemeMode.system : ThemeMode.dark;
@@ -310,7 +310,7 @@ class _HomeShellState extends State<HomeShell> {
         const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5)),
       ])),
     );
-    final accent = palette[app.store.settings['accent'] ?? 'blue'] ?? palette['blue']!;
+    final accent = palette[app.store.settings['accent'] ?? 'green'] ?? palette['green']!;
     final muted = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
     return Scaffold(
       body: IndexedStack(index: tab, children: [
@@ -759,6 +759,7 @@ Widget build(BuildContext context) => Scaffold(
     ],
   ),
 );
+}
 
 class _EditRow{_EditRow({this.original}):en=TextEditingController(text:original?.en??''),tr=TextEditingController(text:original?.tr??''),ex=TextEditingController(text:original?.ex??''),note=TextEditingController(text:original?.note??''),image=original?.img,level=original?.lvl;factory _EditRow.from(WordCard c)=>_EditRow(original:c);final WordCard? original;final TextEditingController en,tr,ex,note;String? image,level;void dispose(){en.dispose();tr.dispose();ex.dispose();note.dispose();}}
 
@@ -810,7 +811,7 @@ class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool 
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: flipped ? [const Color(0xFF315A69), const Color(0xFF253E54)] : [const Color(0xFF4657A2), const Color(0xFF29345E)]),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: flipped ? [const Color(0xFF3D8066), const Color(0xFF245B45)] : [const Color(0xFF0B8A63), const Color(0xFF07543F)]),
         borderRadius: BorderRadius.circular(26),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(.10), blurRadius: 22, offset: const Offset(0, 10))],
       ),
