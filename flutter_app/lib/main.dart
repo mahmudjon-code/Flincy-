@@ -392,7 +392,7 @@ class _LibraryPageState extends State<LibraryPage> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 10), sliver: SliverToBoxAdapter(child: Row(children: [
-          const Expanded(child: Text('Библиотека', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900))),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FLINCY', style: TextStyle(fontSize: 10, letterSpacing: 2, fontWeight: FontWeight.w900, color: Color(0xFF777CEB))), SizedBox(height: 3), Text('Моя библиотека', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -.6))])),
           IconButton(tooltip: 'Статистика', onPressed: widget.onStats, icon: const Icon(Icons.insights_rounded)),
           IconButton(tooltip: 'Настройки', onPressed: widget.onSettings, icon: const Icon(Icons.tune_rounded)),
         ]))),
@@ -443,7 +443,7 @@ class _LibraryPageState extends State<LibraryPage> {
         SliverPadding(padding: const EdgeInsets.fromLTRB(18, 10, 18, 12), sliver: SliverToBoxAdapter(child: TextField(
           onChanged: (v) => setState(() => query = v),
           textInputAction: TextInputAction.search,
-          decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'Поиск по слову или переводу',
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'Найти слово или перевод',
             filled: true, fillColor: surface, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: line)),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: line)),
@@ -476,7 +476,7 @@ class _LibraryPageState extends State<LibraryPage> {
             iconColor: _deckIconColor(app.store.decks[index].name),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(deck: app.store.decks[index]))),
           ), childCount: app.store.decks.length),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.48),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.24),
         )),
         if (q.isEmpty && app.hardCount > 0) SliverPadding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 28), sliver: SliverToBoxAdapter(child: OutlinedButton.icon(
           onPressed: () => launchStudy(context, app.allCards.where((c) => c.hard).toList(), mode: 'hard'),
@@ -500,29 +500,48 @@ class _HomeChip extends StatelessWidget {
 }
 class _DeckTile extends StatelessWidget {
   const _DeckTile({required this.deck, required this.background, required this.iconColor, required this.onTap});
-  final WordDeck deck; final Color background, iconColor; final VoidCallback onTap;
-  @override Widget build(BuildContext context) {
+  final WordDeck deck;
+  final Color background, iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = dark ? const Color(0xFFF6F7FB) : const Color(0xFF20243A);
-    final muted = dark ? const Color(0xFFA6AEC8) : const Color(0xFF68718A);
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final progress = deck.cards.isEmpty ? 0.0 : deck.cards.where((c) => c.st == 1).length / deck.cards.length;
-    return Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [background, dark ? const Color(0xFF2E3856) : Colors.white]), borderRadius: BorderRadius.circular(20)), clipBehavior: Clip.antiAlias,
-      child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20), child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(width: 40, height: 40, decoration: BoxDecoration(color: iconColor, borderRadius: BorderRadius.circular(12)),
-          child: const Icon(Icons.style_rounded, color: Color(0xFF10102A), size: 22)),
-        const Spacer(),
-        Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: foreground, fontSize: 18, fontWeight: FontWeight.w900, height: 1.12)),
-        const SizedBox(height: 4),
-        Text(deck.cards.length.toString() + ' ' + pluralCards(deck.cards.length), style: TextStyle(color: muted, fontSize: 12)),
-        const SizedBox(height: 8),
-        ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: progress, minHeight: 4,
-          backgroundColor: dark ? const Color(0xFF212243) : Colors.black.withOpacity(.08), color: const Color(0xFF18AE79))),
-      ])))),
+    final count = deck.cards.length;
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(21),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(21),
+            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [background.withOpacity(dark ? .5 : .72), Theme.of(context).colorScheme.surface]),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(width: 39, height: 39, decoration: BoxDecoration(color: iconColor.withOpacity(.22), borderRadius: BorderRadius.circular(13)), child: Icon(Icons.style_rounded, color: iconColor, size: 21)),
+              const Spacer(),
+              Icon(Icons.arrow_outward_rounded, size: 17, color: muted),
+            ]),
+            const Spacer(),
+            Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: foreground, fontSize: 16, fontWeight: FontWeight.w850, height: 1.13, letterSpacing: -.3)),
+            const SizedBox(height: 4),
+            Text('$count ${pluralCards(count)}', style: TextStyle(color: muted, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: progress, minHeight: 5, backgroundColor: muted.withOpacity(.13), color: const Color(0xFF25B78A))),
+          ]),
+        ),
+      ),
     );
   }
 }
-
 class DeckPage extends StatefulWidget{const DeckPage({super.key,required this.deck});final WordDeck deck;@override State<DeckPage> createState()=>_DeckPageState();}
 class _DeckPageState extends State<DeckPage>{String filter='all',level='',query='';String sort='orig';bool selecting=false;final selected=<String>{};
  List<WordCard> get visible{var a=widget.deck.cards.where((c){if(query.isNotEmpty&&!c.en.toLowerCase().contains(query.toLowerCase())&&!c.tr.toLowerCase().contains(query.toLowerCase()))return false;if(level.isNotEmpty&&c.lvl!=level)return false;switch(filter){case'hard':return c.hard;case'new':return c.st==0;case'learn':return c.st==2;case'done':return c.st==1;}return true;}).toList();if(sort=='az')a.sort((x,y)=>x.en.toLowerCase().compareTo(y.en.toLowerCase()));if(sort=='hard')a.sort((x,y)=>(y.hard?1:0).compareTo(x.hard?1:0));return a;}
@@ -617,7 +636,52 @@ class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool 
 
 }
 
-class LevelsPage extends StatelessWidget{const LevelsPage({super.key});@override Widget build(BuildContext context){final all=app.allCards;return Scaffold(appBar:AppBar(title:const Text('Уровни')),body:ListView(children:[Padding(padding:const EdgeInsets.all(16),child:Text('Изучайте карточки по уровню CEFR из всех колод.')),for(final l in levels)Builder(builder:(context){final cards=all.where((c)=>c.lvl==l).toList();return ListTile(title:Text(l,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${cards.length} ${pluralCards(cards.length)}'),trailing:const Icon(Icons.chevron_right),enabled:cards.isNotEmpty,onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>LevelDetailPage(level:l,cards:cards))));})]));}}
+class LevelsPage extends StatelessWidget {
+  const LevelsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final all = app.allCards;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Уровни CEFR')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 24), children: [
+        Text('Слова, распределённые по уровням владения языком.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        const SizedBox(height: 18),
+        for (final level in levels) Builder(builder: (context) {
+          final cards = all.where((card) => card.lvl == level).toList();
+          final learned = cards.where((card) => card.st == 1).length;
+          final ratio = cards.isEmpty ? 0.0 : learned / cards.length;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(17),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(17),
+                onTap: cards.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => LevelDetailPage(level: level, cards: cards))),
+                child: Padding(
+                  padding: const EdgeInsets.all(15),
+                  child: Row(children: [
+                    Container(width: 48, height: 48, alignment: Alignment.center, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withOpacity(.11), borderRadius: BorderRadius.circular(14)), child: Text(level, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900, fontSize: 13))),
+                    const SizedBox(width: 13),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(level, style: const TextStyle(fontWeight: FontWeight.w850, fontSize: 15)),
+                      const SizedBox(height: 3),
+                      Text('${cards.length} ${pluralCards(cards.length)} · выучено ${learned}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
+                      const SizedBox(height: 8),
+                      ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: ratio, minHeight: 4)),
+                    ])),
+                    const SizedBox(width: 8),
+                    Icon(Icons.chevron_right_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        }),
+      ]),
+    );
+  }
+}
 class LevelDetailPage extends StatelessWidget{const LevelDetailPage({super.key,required this.level,required this.cards});final String level;final List<WordCard> cards;@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(level)),body:ListView(padding:const EdgeInsets.all(16),children:[for(final mode in ['all','test','write'])ListTile(title:Text({'all':'Карточки','test':'Тест','write':'Напиши слово'}[mode]!),onTap:()=>launchStudy(context,cards,mode:mode)),const Divider(),for(final c in cards)ListTile(title:Text(c.en),subtitle:Text(c.tr))]));}
 
 class MatchPage extends StatefulWidget{const MatchPage({super.key,required this.deck});final WordDeck deck;@override State<MatchPage> createState()=>_MatchPageState();}
