@@ -124,8 +124,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (score >= 3) card.ease = max(1.3, card.ease + (0.1 - (5 - score) * (0.08 + (5 - score) * 0.02)));
       card.reviews++; card.due = DateTime.now().add(Duration(days: card.interval)).millisecondsSinceEpoch;
       reviewedToday++;
-      await FlincyStore.instance.saveReviewCount(dayKey, reviewedToday);
-      await save();
+      await FlincyStore.instance.saveProgress(
+        decks.map((deck) => deck.toJson()).toList(),
+        dayKey,
+        reviewedToday,
+      );
     })));
     if (mounted) setState(() {});
   }
