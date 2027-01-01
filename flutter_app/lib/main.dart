@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'data/flincy_store.dart';
 
 const green = Color(0xFF287653);
 const pale = Color(0xFFE4F1E8);
@@ -34,11 +34,34 @@ class FlincyApp extends StatefulWidget {
 }
 class _FlincyAppState extends State<FlincyApp> {
   bool dark = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreTheme();
+  }
+
+  Future<void> _restoreTheme() async {
+    try {
+      await FlincyStore.instance.initialize().timeout(const Duration(seconds: 12));
+      final saved = await FlincyStore.instance.loadDarkMode().timeout(const Duration(seconds: 5));
+      if (mounted && saved != null) setState(() => dark = saved);
+    } catch (_) {
+      // The app remains usable with the default theme if settings cannot load.
+    }
+  }
+
+  void _toggleTheme() {
+    final next = !dark;
+    setState(() => dark = next);
+    FlincyStore.instance.saveDarkMode(next).catchError((_) {});
+  }
+
   @override Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false, title: 'Flincy', themeMode: dark ? ThemeMode.dark : ThemeMode.light,
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green), scaffoldBackgroundColor: const Color(0xFFF6F7F3), appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF6F7F3), foregroundColor: ink, elevation: 0)),
     darkTheme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green, brightness: Brightness.dark)),
-    home: LibraryScreen(dark: dark, onTheme: () => setState(() => dark = !dark)),
+    home: LibraryScreen(dark: dark, onTheme: _toggleTheme),
   );
 }
 
@@ -50,29 +73,35 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> {
   List<Deck> decks = [];
   bool loading = true;
+  String? loadError;
   int page = 0, reviewedToday = 0;
   String get dayKey => DateTime.now().toIso8601String().substring(0, 10);
   int get total => decks.fold(0, (n, d) => n + d.cards.length);
   int get due => decks.fold(0, (n, d) => n + d.cards.where((c) => c.due <= DateTime.now().millisecondsSinceEpoch).length);
   @override void initState() { super.initState(); load(); }
+
   Future<void> load() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('flincy_decks');
-    if (raw != null) { try { decks = (jsonDecode(raw) as List).map((e) => Deck.fromJson(Map<String, dynamic>.from(e))).toList(); } catch (_) {} }
-    reviewedToday = p.getInt('reviewed_' + dayKey) ?? 0;
-    if (decks.isEmpty) {
-      decks = [Deck('starter', 'Everyday English', 'Useful words for daily communication', [
-        Flashcard('a', 'Curious', 'Eager to learn or know something.', example: 'I am curious about science.'),
-        Flashcard('b', 'Reliable', 'Able to be trusted or depended on.', example: 'A reliable teammate keeps promises.'),
-        Flashcard('c', 'Improve', 'To make something better.', example: 'Practice helps you improve.'),
-      ])];
-      await save();
+    if (mounted) setState(() { loading = true; loadError = null; });
+    try {
+      final store = FlincyStore.instance;
+      await store.initialize().timeout(const Duration(seconds: 12));
+      final savedDecks = await store.loadDecks().timeout(const Duration(seconds: 8));
+      final savedReviewCount = await store.loadReviewCount(dayKey).timeout(const Duration(seconds: 5));
+      decks = savedDecks.map(Deck.fromJson).toList();
+      reviewedToday = savedReviewCount;
+      if (mounted) setState(() { loading = false; loadError = null; });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          loadError = error.toString();
+        });
+      }
     }
-    if (mounted) setState(() => loading = false);
   }
+
   Future<void> save() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('flincy_decks', jsonEncode(decks.map((d) => d.toJson()).toList()));
+    await FlincyStore.instance.saveDecks(decks.map((deck) => deck.toJson()).toList());
   }
   Future<void> createDeck() async {
     final name = TextEditingController(), desc = TextEditingController();
@@ -95,14 +124,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (score >= 3) card.ease = max(1.3, card.ease + (0.1 - (5 - score) * (0.08 + (5 - score) * 0.02)));
       card.reviews++; card.due = DateTime.now().add(Duration(days: card.interval)).millisecondsSinceEpoch;
       reviewedToday++;
-      final p = await SharedPreferences.getInstance();
-      await p.setInt('reviewed_' + dayKey, reviewedToday);
+      await FlincyStore.instance.saveReviewCount(dayKey, reviewedToday);
       await save();
     })));
     if (mounted) setState(() {});
   }
   @override Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loadError != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.storage_rounded, size: 42, color: green),
+                const SizedBox(height: 14),
+                const Text('Could not load your local data', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                Text(loadError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+                const SizedBox(height: 18),
+                FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: Row(children: [Container(width: 34, height: 34, decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(11)), child: const Icon(Icons.auto_awesome, color: Colors.white, size: 19)), const SizedBox(width: 10), const Text('flincy', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: -.7))]), actions: [IconButton(onPressed: widget.onTheme, icon: Icon(widget.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined))]),
       body: IndexedStack(index: page, children: [library(), reviewTab(), insights()]),
