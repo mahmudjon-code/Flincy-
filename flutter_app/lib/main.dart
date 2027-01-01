@@ -696,9 +696,66 @@ class _StudyPageState extends State<StudyPage>{int index=0,known=0,wrong=0;bool 
  Future<void> _undo()async{if(history.isEmpty||index==0)return;final h=history.removeLast();results.removeLast();await app.undoGrade(h.card,h.old,h.known,h.date);if(h.known)known--;else wrong--;if(!mounted)return;setState((){index--;flipped=false;checked=null;answerText='';});if(widget.mode=='test')_makeOptions();}
  String _norm(String s)=>s.toLowerCase().replaceAll(RegExp(r'\s+'),' ').trim();
  bool _matches(String s)=>card.en.split(RegExp(r'[/,;]')).any((x)=>_norm(x)==_norm(s))||_norm(card.en)==_norm(s);
- @override Widget build(BuildContext context){final finished=index>=widget.cards.length;return Scaffold(appBar:AppBar(title:Text(finished?'Результат':'${index+1} / ${widget.cards.length}'),leading:IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),actions:[if(!finished&&history.isNotEmpty)IconButton(onPressed:_undo,icon:const Icon(Icons.undo))]),body:finished?_result():Padding(padding:const EdgeInsets.all(18),child:Column(children:[LinearProgressIndicator(value:index/widget.cards.length),const SizedBox(height:20),Expanded(child:widget.mode=='test'?_testBody():widget.mode=='write'?_writeBody():_flashBody()),if(widget.mode=='all'||widget.mode=='due'||widget.mode=='hard')Row(children:[Expanded(child:FilledButton(onPressed:()=>_grade(false),style:FilledButton.styleFrom(backgroundColor:Colors.deepOrange),child:const Text('Не знаю'))),const SizedBox(width:12),Expanded(child:FilledButton(onPressed:()=>_grade(true),style:FilledButton.styleFrom(backgroundColor:Colors.green),child:const Text('Знаю')))])])));}
- Widget _flashBody()=>GestureDetector(onTap:()=>setState(()=>flipped=!flipped),onHorizontalDragEnd:(d){final v=d.primaryVelocity??0;if(v.abs()>150)_grade(v>0);},child:AnimatedContainer(duration:const Duration(milliseconds:350),width:double.infinity,padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:flipped?const Color(0xFF212243):const Color(0xFF2E3856),borderRadius:BorderRadius.circular(28)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Text(flipped?'ПЕРЕВОД':'СЛОВО / ФРАЗА',style:const TextStyle(color:Colors.white60)),const SizedBox(height:28),Text(flipped?back:front,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white,fontSize:34,fontWeight:FontWeight.w800)),if(flipped&&card.img!=null)Padding(padding:const EdgeInsets.all(12),child:Image.memory(base64Decode(card.img!.split(',').last),height:130,errorBuilder:(_,__,___)=>const SizedBox())),if(flipped&&card.ex.isNotEmpty)Text(card.ex,style:const TextStyle(color:Colors.white70,fontStyle:FontStyle.italic)),if(flipped&&card.note.isNotEmpty)Text(card.note,style:const TextStyle(color:Colors.white70)),if(card.lvl!=null)Chip(label:Text(card.lvl!)),IconButton(onPressed:()=>speak(card.en),icon:const Icon(Icons.volume_up,color:Colors.white)),const Text('Нажмите, чтобы перевернуть',style:TextStyle(color:Colors.white54))])));
- Widget _testBody()=>ListView(children:[const SizedBox(height:25),Text(front,textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:18),for(var i=0;i<options.length;i++)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton(style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(15),side:BorderSide(color:picked==i?Theme.of(context).colorScheme.primary:Colors.transparent)),onPressed:picked!=null?null:()=>setState(()=>picked=i),child:Text(options[i]))),if(picked!=null)Column(children:[Text(options[picked!]==back?'Верно':'Правильный ответ: $back'),FilledButton(onPressed:()=>_grade(options[picked!]==back,given:options[picked!]==back?null:options[picked!]),child:const Text('Дальше'))])]);
+ @override Widget build(BuildContext context) {
+    final finished = index >= widget.cards.length;
+    final total = widget.cards.length;
+    final modeName = {'all':'Карточки','due':'Повторение','hard':'Трудные слова','test':'Тест','write':'Написание'}[widget.mode] ?? 'Обучение';
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(finished ? 'Результат занятия' : modeName),
+        leading: IconButton(tooltip: 'Выйти из занятия', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
+        actions: [if (!finished && history.isNotEmpty) IconButton(tooltip: 'Отменить ответ', onPressed: _undo, icon: const Icon(Icons.undo_rounded))],
+      ),
+      body: finished ? _result() : Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: total == 0 ? 0 : index / total, minHeight: 7))),
+            const SizedBox(width: 12),
+            Text((index + 1).toString() + ' / ' + total.toString(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
+          ]),
+          const SizedBox(height: 18),
+          Expanded(child: widget.mode == 'test' ? _testBody() : widget.mode == 'write' ? _writeBody() : _flashBody()),
+          if (widget.mode == 'all' || widget.mode == 'due' || widget.mode == 'hard') ...[
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: () => _grade(false), icon: const Icon(Icons.close_rounded), label: const Text('Не знаю'), style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFD66A62), minimumSize: const Size.fromHeight(52)))),
+              const SizedBox(width: 10),
+              Expanded(child: FilledButton.icon(onPressed: () => _grade(true), icon: const Icon(Icons.check_rounded), label: const Text('Знаю'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF279D7B), minimumSize: const Size.fromHeight(52)))),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+  Widget _flashBody() => GestureDetector(
+    onTap: () => setState(() => flipped = !flipped),
+    onHorizontalDragEnd: (d) { final v = d.primaryVelocity ?? 0; if (v.abs() > 150) _grade(v > 0); },
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: flipped ? [const Color(0xFF315A69), const Color(0xFF253E54)] : [const Color(0xFF4657A2), const Color(0xFF29345E)]),
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(.10), blurRadius: 22, offset: const Offset(0, 10))],
+      ),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.white.withOpacity(.12), borderRadius: BorderRadius.circular(30)), child: Text(flipped ? 'ПЕРЕВОД И ПОДСКАЗКИ' : 'ВСПОМНИ ЗНАЧЕНИЕ', style: const TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 1.2, fontWeight: FontWeight.w800))),
+        const SizedBox(height: 30),
+        Text(flipped ? back : front, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 34, height: 1.18, fontWeight: FontWeight.w900, letterSpacing: -.7)),
+        if (flipped && card.img != null) Padding(padding: const EdgeInsets.all(12), child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.memory(base64Decode(card.img!.split(',').last), height: 130, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox()))),
+        if (flipped && card.ex.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 15), child: Text(card.ex, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontStyle: FontStyle.italic, height: 1.4))),
+        if (flipped && card.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(card.note, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))),
+        if (card.lvl != null) Padding(padding: const EdgeInsets.only(top: 14), child: Chip(label: Text(card.lvl!))),
+        const SizedBox(height: 15),
+        IconButton.filledTonal(onPressed: () => speak(card.en), icon: const Icon(Icons.volume_up_rounded), style: IconButton.styleFrom(backgroundColor: Colors.white.withOpacity(.15), foregroundColor: Colors.white)),
+        const SizedBox(height: 12),
+        Text(flipped ? 'Нажмите, чтобы увидеть слово' : 'Нажмите, чтобы открыть перевод', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      ]),
+    ),
+  );
+  Widget _testBody()=>ListView(children:[const SizedBox(height:25),Text(front,textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:18),for(var i=0;i<options.length;i++)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton(style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(15),side:BorderSide(color:picked==i?Theme.of(context).colorScheme.primary:Colors.transparent)),onPressed:picked!=null?null:()=>setState(()=>picked=i),child:Text(options[i]))),if(picked!=null)Column(children:[Text(options[picked!]==back?'Верно':'Правильный ответ: $back'),FilledButton(onPressed:()=>_grade(options[picked!]==back,given:options[picked!]==back?null:options[picked!]),child:const Text('Дальше'))])]);
  Widget _writeBody()=>ListView(children:[const SizedBox(height:25),const Text('Напишите по-английски',textAlign:TextAlign.center),const SizedBox(height:12),Text(card.tr,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900),textAlign:TextAlign.center),TextField(onChanged:(v)=>answerText=v,decoration:const InputDecoration(hintText:'Ваш ответ'),onSubmitted:(_)=>_checkWrite()),if(checked==null)FilledButton(onPressed:_checkWrite,child:const Text('Проверить'))else Column(children:[Text(checked!?'Верно':'Правильно: ${card.en}'),FilledButton(onPressed:()=>_grade(checked!,given:checked!?null:answerText),child:const Text('Дальше'))])]);
  void _checkWrite(){final ok=_matches(answerText);setState(()=>checked=ok);speak(card.en);}
  Widget _result(){
