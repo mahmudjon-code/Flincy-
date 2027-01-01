@@ -253,5 +253,27 @@ class _ReviewPageState extends State<ReviewPage> {
       ])
     ));
   }
-  Widget rate(String label, int score, Color color) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: FilledButton(onPressed: saving ? null : () async { setState(() => saving = true); await widget.onRate(widget.cards[index], score); if (mounted) setState(() { index++; revealed = false; saving = false; }); }, style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)), child: Text(label, style: const TextStyle(fontSize: 11)))));
+  Widget rate(String label, int score, Color color) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: FilledButton(
+        onPressed: saving ? null : () async {
+          setState(() => saving = true);
+          try {
+            await widget.onRate(widget.cards[index], score);
+            if (mounted) setState(() { index++; revealed = false; saving = false; });
+          } catch (_) {
+            if (mounted) {
+              setState(() => saving = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Could not save this review. Your card was not skipped; please try again.')),
+              );
+            }
+          }
+        },
+        style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)),
+        child: Text(label, style: const TextStyle(fontSize: 11)),
+      ),
+    ),
+  );
 }
