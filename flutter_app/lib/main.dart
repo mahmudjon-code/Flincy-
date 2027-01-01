@@ -531,7 +531,7 @@ class _DeckTile extends StatelessWidget {
               Icon(Icons.arrow_outward_rounded, size: 17, color: muted),
             ]),
             const Spacer(),
-            Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: foreground, fontSize: 16, fontWeight: FontWeight.w850, height: 1.13, letterSpacing: -.3)),
+            Text(deck.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: foreground, fontSize: 16, fontWeight: FontWeight.w800, height: 1.13, letterSpacing: -.3)),
             const SizedBox(height: 4),
             Text('$count ${pluralCards(count)}', style: TextStyle(color: muted, fontSize: 11, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
@@ -664,7 +664,7 @@ class LevelsPage extends StatelessWidget {
                     Container(width: 48, height: 48, alignment: Alignment.center, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withOpacity(.11), borderRadius: BorderRadius.circular(14)), child: Text(level, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900, fontSize: 13))),
                     const SizedBox(width: 13),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(level, style: const TextStyle(fontWeight: FontWeight.w850, fontSize: 15)),
+                      Text(level, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                       const SizedBox(height: 3),
                       Text('${cards.length} ${pluralCards(cards.length)} · выучено ${learned}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
                       const SizedBox(height: 8),
