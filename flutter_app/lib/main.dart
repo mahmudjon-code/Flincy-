@@ -551,17 +551,94 @@ class _DeckPageState extends State<DeckPage>{String filter='all',level='',query=
  }
  Future<void> importWords()async{final ctl=TextEditingController();final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Импорт слов'),content:TextField(controller:ctl,maxLines:9,decoration:const InputDecoration(hintText:'apple — яблоко\nreliable — надёжный — A2')),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Импортировать'))]));if(ok==true){final have=widget.deck.cards.map((c)=>c.en.toLowerCase()).toSet();var added=0;for(final line in ctl.text.split(RegExp(r'\r?\n'))){final p=line.split(RegExp(r'\s+[—–-]\s+|\t|;')).map((x)=>x.trim()).toList();if(p.length<2||p[0].isEmpty||p[1].isEmpty||have.contains(p[0].toLowerCase()))continue;final lv=p.length>2&&levels.contains(p.last)?p.removeLast():null;widget.deck.cards.add(WordCard(id:uid(),en:p[0],tr:p[1],ex:p.length>2?p[2]:'',lvl:lv));have.add(p[0].toLowerCase());added++;}await app.save();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Добавлено: $added')));}ctl.dispose();if(mounted)setState((){});}
  Future<void> bulkAction(String action)async{final ids=selected.toSet();if(action=='delete'){if(await askConfirm(context,'Удалить слова?','Будет удалено: ${ids.length}.'))widget.deck.cards.removeWhere((c)=>ids.contains(c.id));}else if(action=='level'){final l=await selectLevel(context);if(l!=null)for(final c in widget.deck.cards.where((c)=>ids.contains(c.id)))c.lvl=l;}else if(action=='move'){final target=await showModalBottomSheet<WordDeck>(context:context,builder:(c)=>ListView(children:app.store.decks.where((d)=>d.id!=widget.deck.id).map((d)=>ListTile(title:Text(d.name),onTap:()=>Navigator.pop(c,d))).toList()));if(target!=null){target.cards.addAll(widget.deck.cards.where((c)=>ids.contains(c.id)));widget.deck.cards.removeWhere((c)=>ids.contains(c.id));}}selected.clear();await app.save();if(mounted)setState((){});}
- @override Widget build(BuildContext context)=>AnimatedBuilder(animation:app,builder:(context,_)=>Scaffold(appBar:AppBar(title:Text(widget.deck.name),actions:[PopupMenuButton<String>(onSelected:(v)async{if(v=='rename'){final t=TextEditingController(text:widget.deck.name);final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Переименовать'),content:TextField(controller:t),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Сохранить'))]));if(ok==true&&t.text.trim().isNotEmpty){widget.deck.name=t.text.trim();await app.save();setState((){});}t.dispose();}else if(v=='edit'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>DeckEditorPage(deck:widget.deck)));setState((){});}else if(v=='import'){await importWords();}else if(v=='delete'&&await askConfirm(context,'Удалить колоду?','Будут удалены все ${widget.deck.cards.length} карточек.')){app.store.decks.remove(widget.deck);await app.save();if(context.mounted)Navigator.pop(context);}},itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('Переименовать')),PopupMenuItem(value:'edit',child:Text('Полный редактор колоды')),PopupMenuItem(value:'import',child:Text('Импорт слов')),PopupMenuItem(value:'delete',child:Text('Удалить колоду'))])]),floatingActionButton:FloatingActionButton.extended(onPressed:()=>editCard(),icon:const Icon(Icons.add),label:const Text('Добавить')),body:ListView(padding:const EdgeInsets.all(16),children:[
-  Text('${widget.deck.cards.length} ${pluralCards(widget.deck.cards.length)} · выучено ${widget.deck.cards.isEmpty?0:(widget.deck.cards.where((c)=>c.st==1).length/widget.deck.cards.length*100).round()}%'),const SizedBox(height:8),
-  Wrap(spacing:7,runSpacing:7,children:[FilledButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck),child:const Text('Учить карточки')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards.where(isDue).toList(),deck:widget.deck,mode:'due'),child:Text('Повторение (${widget.deck.cards.where(isDue).length})')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck,mode:'test'),child:const Text('Тест')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards,deck:widget.deck,mode:'write'),child:const Text('Напиши слово')),OutlinedButton(onPressed:()=>launchStudy(context,widget.deck.cards.where((c)=>c.hard).toList(),deck:widget.deck,mode:'hard'),child:Text('Трудные (${widget.deck.cards.where((c)=>c.hard).length})')),OutlinedButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>MatchPage(deck:widget.deck))),child:const Text('Подбери пару')),OutlinedButton(onPressed:()=>showPortions(context,widget.deck),child:const Text('По порциям'))]),
-  const SizedBox(height:10),SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Слово первым')),ButtonSegment(value:true,label:Text('Перевод первым'))],selected:{widget.deck.rev},onSelectionChanged:(v)async{widget.deck.rev=v.first;await app.save();setState((){});}),
-  TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск в колоде')),
-  Wrap(spacing:5,children:[for(final f in ['all','hard','new','learn','done'])ChoiceChip(label:Text({'all':'Все','hard':'Трудные','new':'Не изучено','learn':'Изучается','done':'Выучено'}[f]!),selected:filter==f,onSelected:(_)=>setState(()=>filter=f)),ActionChip(label:Text(level.isEmpty?'Уровень':level),onPressed:()async{final v=await selectLevel(context,allowEmpty:true);if(v!=null)setState(()=>level=v);}),ActionChip(label:Text(sort=='orig'?'Как добавлено':sort=='az'?'По алфавиту':'Сначала трудные'),onPressed:()=>setState(()=>sort=sort=='orig'?'az':sort=='az'?'hard':'orig'))]),
-  Row(children:[const Text('Слова',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),const Spacer(),TextButton(onPressed:()=>setState(()=>selecting=!selecting),child:Text(selecting?'Готово':'Выбрать'))]),
-  if(selecting)Wrap(spacing:8,children:[TextButton(onPressed:()=>setState(()=>selected.addAll(visible.map((c)=>c.id))),child:const Text('Выбрать все')),TextButton(onPressed:()=>bulkAction('level'),child:const Text('Уровень')),TextButton(onPressed:()=>bulkAction('move'),child:const Text('Переместить')),TextButton(onPressed:()=>bulkAction('delete'),child:const Text('Удалить'))]),
-  if(visible.isEmpty)const Padding(padding:EdgeInsets.all(28),child:Text('Слова не найдены.',textAlign:TextAlign.center)),
-  for(final c in visible)Card(child:ListTile(onLongPress:()=>setState(()=>selected.add(c.id)),onTap:()=>selecting?setState(()=>selected.contains(c.id)?selected.remove(c.id):selected.add(c.id)):showCardMenu(context,c,widget.deck,editCard,()=>setState((){})),leading:selecting?Checkbox(value:selected.contains(c.id),onChanged:(v)=>setState(()=>v==true?selected.add(c.id):selected.remove(c.id))):Icon(c.st==1?Icons.check_circle:c.st==2?Icons.error_outline:Icons.circle_outlined,color:c.st==1?Colors.green:c.st==2?Colors.orange:null),title:Text(c.en,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${c.tr}${c.lvl==null?'':' · ${c.lvl}'}${c.hard?' · трудное':''}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(onPressed:()=>speak(c.en),icon:const Icon(Icons.volume_up))))
- ])));
+ @override
+Widget build(BuildContext context) => AnimatedBuilder(
+  animation: app,
+  builder: (context, _) {
+    final cards = widget.deck.cards;
+    final learned = cards.where((c) => c.st == 1).length;
+    final due = cards.where(isDue).length;
+    final hard = cards.where((c) => c.hard).length;
+    final ratio = cards.isEmpty ? 0.0 : learned / cards.length;
+    final accent = Theme.of(context).colorScheme.primary;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.deck.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [PopupMenuButton<String>(
+          onSelected: (v) async {
+            if (v == 'rename') {
+              final t = TextEditingController(text: widget.deck.name);
+              final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Переименовать колоду'), content: TextField(controller: t), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Сохранить'))]));
+              if (ok == true && t.text.trim().isNotEmpty) { widget.deck.name = t.text.trim(); await app.save(); if (mounted) setState(() {}); }
+              t.dispose();
+            } else if (v == 'edit') { await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckEditorPage(deck: widget.deck))); if (mounted) setState(() {}); }
+            else if (v == 'import') { await importWords(); }
+            else if (v == 'delete' && await askConfirm(context, 'Удалить колоду?', 'Удалить все карточки этой колоды?')) { app.store.decks.remove(widget.deck); await app.save(); if (context.mounted) Navigator.pop(context); }
+          },
+          itemBuilder: (_) => const [PopupMenuItem(value: 'rename', child: Text('Переименовать')), PopupMenuItem(value: 'edit', child: Text('Полный редактор')), PopupMenuItem(value: 'import', child: Text('Импорт слов')), PopupMenuItem(value: 'delete', child: Text('Удалить колоду'))],
+        )],
+      ),
+      floatingActionButton: FloatingActionButton.extended(onPressed: () => editCard(), icon: const Icon(Icons.add_rounded), label: const Text('Добавить слово')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 100), children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: accent.withOpacity(.09), borderRadius: BorderRadius.circular(22), border: Border.all(color: accent.withOpacity(.16))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Expanded(child: Text(cards.length.toString() + ' карточек', style: TextStyle(color: muted, fontWeight: FontWeight.w700))), Text((ratio * 100).round().toString() + '%', style: TextStyle(color: accent, fontSize: 22, fontWeight: FontWeight.w900))]),
+            const SizedBox(height: 9),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: ratio, minHeight: 7)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 14, runSpacing: 7, children: [Text('Выучено $learned', style: TextStyle(color: muted, fontSize: 12)), Text('К повторению $due', style: TextStyle(color: muted, fontSize: 12)), Text('Трудные $hard', style: TextStyle(color: muted, fontSize: 12))]),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        const Text('Режим обучения', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 9),
+        GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, childAspectRatio: 2.2, children: [
+          _DeckModeButton(icon: Icons.style_rounded, title: 'Карточки', color: accent, onTap: () => launchStudy(context, cards, deck: widget.deck)),
+          _DeckModeButton(icon: Icons.refresh_rounded, title: 'Повторение · ' + due.toString(), color: const Color(0xFF259D80), onTap: () => launchStudy(context, cards.where(isDue).toList(), deck: widget.deck, mode: 'due')),
+          _DeckModeButton(icon: Icons.quiz_rounded, title: 'Тест', color: const Color(0xFF7770D8), onTap: () => launchStudy(context, cards, deck: widget.deck, mode: 'test')),
+          _DeckModeButton(icon: Icons.keyboard_alt_rounded, title: 'Напиши слово', color: const Color(0xFFCE8B3E), onTap: () => launchStudy(context, cards, deck: widget.deck, mode: 'write')),
+          _DeckModeButton(icon: Icons.flag_rounded, title: 'Трудные · ' + hard.toString(), color: const Color(0xFFD46B65), onTap: () => launchStudy(context, cards.where((c) => c.hard).toList(), deck: widget.deck, mode: 'hard')),
+          _DeckModeButton(icon: Icons.extension_rounded, title: 'Подбери пару', color: const Color(0xFF428BB8), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchPage(deck: widget.deck)))),
+        ]),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => showPortions(context, widget.deck), icon: const Icon(Icons.view_week_outlined), label: const Text('Учить по порциям')),
+        const SizedBox(height: 9),
+        SegmentedButton<bool>(segments: const [ButtonSegment(value: false, label: Text('Слово первым')), ButtonSegment(value: true, label: Text('Перевод первым'))], selected: {widget.deck.rev}, onSelectionChanged: (v) async { widget.deck.rev = v.first; await app.save(); if (mounted) setState(() {}); }),
+        const SizedBox(height: 18),
+        Row(children: [const Expanded(child: Text('Слова в колоде', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900))), Text(visible.length.toString() + ' из ' + cards.length.toString(), style: TextStyle(color: muted, fontSize: 12))]),
+        const SizedBox(height: 10),
+        TextField(onChanged: (v) => setState(() => query = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Поиск в этой колоде')),
+        const SizedBox(height: 9),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final f in ['all', 'hard', 'new', 'learn', 'done']) ChoiceChip(label: Text({'all':'Все','hard':'Трудные','new':'Новые','learn':'Изучаются','done':'Выучены'}[f]!), selected: filter == f, onSelected: (_) => setState(() => filter = f)),
+          ActionChip(label: Text(level.isEmpty ? 'Уровень' : level), onPressed: () async { final v = await selectLevel(context, allowEmpty: true); if (v != null && mounted) setState(() => level = v); }),
+          ActionChip(label: Text(sort == 'orig' ? 'По добавлению' : sort == 'az' ? 'А–Я' : 'Трудные первыми'), onPressed: () => setState(() => sort = sort == 'orig' ? 'az' : sort == 'az' ? 'hard' : 'orig')),
+        ]),
+        const SizedBox(height: 7),
+        if (selecting) Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Wrap(spacing: 2, children: [
+          TextButton(onPressed: () => setState(() => selected.addAll(visible.map((c) => c.id))), child: const Text('Все')),
+          TextButton(onPressed: () => bulkAction('level'), child: const Text('Уровень')),
+          TextButton(onPressed: () => bulkAction('move'), child: const Text('Переместить')),
+          TextButton(onPressed: () => bulkAction('delete'), child: const Text('Удалить')),
+          TextButton(onPressed: () => setState(() { selecting = false; selected.clear(); }), child: const Text('Отмена')),
+        ]))),
+        Row(children: [const Spacer(), TextButton.icon(onPressed: () => setState(() { selecting = !selecting; if (!selecting) selected.clear(); }), icon: Icon(selecting ? Icons.close_rounded : Icons.checklist_rounded), label: Text(selecting ? 'Завершить выбор' : 'Выбрать'))]),
+        if (visible.isEmpty) Container(padding: const EdgeInsets.all(26), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(.45), borderRadius: BorderRadius.circular(18)), child: const Column(children: [Icon(Icons.search_off_rounded, size: 30), SizedBox(height: 7), Text('Карточки не найдены')])),
+        for (final c in visible) Card(child: ListTile(
+          onLongPress: () => setState(() { selecting = true; selected.add(c.id); }),
+          onTap: () => selecting ? setState(() => selected.contains(c.id) ? selected.remove(c.id) : selected.add(c.id)) : showCardMenu(context, c, widget.deck, editCard, () => setState(() {})),
+          leading: selecting ? Checkbox(value: selected.contains(c.id), onChanged: (v) => setState(() => v == true ? selected.add(c.id) : selected.remove(c.id))) : Container(width: 36, height: 36, alignment: Alignment.center, decoration: BoxDecoration(color: c.st == 1 ? const Color(0xFF279D7B).withOpacity(.12) : c.st == 2 ? const Color(0xFFD28A35).withOpacity(.12) : accent.withOpacity(.09), borderRadius: BorderRadius.circular(12)), child: Icon(c.st == 1 ? Icons.check_rounded : c.st == 2 ? Icons.replay_rounded : Icons.circle_outlined, size: 18, color: c.st == 1 ? const Color(0xFF279D7B) : c.st == 2 ? const Color(0xFFD28A35) : accent)),
+          title: Text(c.en, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(c.tr + (c.lvl == null ? '' : ' · ' + c.lvl!) + (c.hard ? ' · трудное' : ''), maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(tooltip: 'Озвучить', onPressed: () => speak(c.en), icon: const Icon(Icons.volume_up_rounded)),
+        )),
+      ]),
+    );
+  },
+
 }
 
 Future<void> showPortions(BuildContext context, WordDeck deck) async {
@@ -577,6 +654,32 @@ Future<void> showPortions(BuildContext context, WordDeck deck) async {
 
 Future<String?> selectLevel(BuildContext context,{bool allowEmpty=false})=>showModalBottomSheet<String>(context:context,builder:(c)=>ListView(shrinkWrap:true,children:[if(allowEmpty)ListTile(title:const Text('Все уровни'),onTap:()=>Navigator.pop(c,'')),for(final l in levels)ListTile(title:Text(l),onTap:()=>Navigator.pop(c,l))]));
 Future<void> showCardMenu(BuildContext context,WordCard card,WordDeck deck,Future<void> Function(WordCard?) edit,VoidCallback refresh)async{final a=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:Wrap(children:[ListTile(title:Text(card.en,style:const TextStyle(fontWeight:FontWeight.w900))),ListTile(leading:const Icon(Icons.volume_up),title:const Text('Озвучить'),onTap:()=>Navigator.pop(c,'speak')),ListTile(leading:const Icon(Icons.flag),title:Text(card.hard?'Снять отметку «трудное»':'Отметить трудным'),onTap:()=>Navigator.pop(c,'hard')),ListTile(leading:const Icon(Icons.layers),title:const Text('Изменить уровень'),onTap:()=>Navigator.pop(c,'level')),ListTile(leading:const Icon(Icons.edit),title:const Text('Редактировать'),onTap:()=>Navigator.pop(c,'edit')),ListTile(leading:const Icon(Icons.delete_outline),title:const Text('Удалить'),onTap:()=>Navigator.pop(c,'delete'))])));if(a=='speak')speak(card.en);if(a=='hard'){card.hard=!card.hard;await app.save();refresh();}if(a=='level'){final l=await selectLevel(context,allowEmpty:true);if(l!=null){card.lvl=l.isEmpty?null:l;await app.save();refresh();}}if(a=='edit'){await edit(card);refresh();}if(a=='delete'&&await askConfirm(context,'Удалить карточку?','${card.en} — ${card.tr}')){deck.cards.remove(card);await app.save();refresh();}}
+
+class _DeckModeButton extends StatelessWidget {
+  const _DeckModeButton({required this.icon, required this.title, required this.color, required this.onTap});
+  final IconData icon;
+  final String title;
+  final Color color;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: BorderRadius.circular(15),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(15),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
+        child: Row(children: [
+          Container(width: 32, height: 32, decoration: BoxDecoration(color: color.withOpacity(.12), borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: color, size: 18)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12))),
+        ]),
+      ),
+    ),
+  );
+}
 
 class DeckEditorPage extends StatefulWidget{const DeckEditorPage({super.key,required this.deck});final WordDeck deck;@override State<DeckEditorPage> createState()=>_DeckEditorPageState();}
 class _DeckEditorPageState extends State<DeckEditorPage>{late TextEditingController name;late List<_EditRow> rows;@override void initState(){super.initState();name=TextEditingController(text:widget.deck.name);rows=widget.deck.cards.map((c)=>_EditRow.from(c)).toList();} @override void dispose(){name.dispose();for(final r in rows)r.dispose();super.dispose();}
