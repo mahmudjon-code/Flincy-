@@ -1095,6 +1095,20 @@ Future<void> exportBackup(BuildContext context) async {
   }
 }
 
+class _SettingsSectionTitle extends StatelessWidget {
+  const _SettingsSectionTitle(this.title);
+  final String title;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 8),
+    child: Row(children: [
+      Container(width: 4, height: 17, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, borderRadius: BorderRadius.circular(4))),
+      const SizedBox(width: 9),
+      Text(title, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w900)),
+    ]),
+  );
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
   @override State<SettingsPage> createState() => _SettingsPageState();
