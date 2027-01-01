@@ -637,7 +637,8 @@ Widget build(BuildContext context) => AnimatedBuilder(
         )),
       ]),
     );
-  }
+  },
+);
 }
 
 Future<void> showPortions(BuildContext context, WordDeck deck) async {
