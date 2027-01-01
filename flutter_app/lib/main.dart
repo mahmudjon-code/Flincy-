@@ -392,7 +392,7 @@ class _LibraryPageState extends State<LibraryPage> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 10), sliver: SliverToBoxAdapter(child: Row(children: [
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FLINCY', style: TextStyle(fontSize: 10, letterSpacing: 2, fontWeight: FontWeight.w900, color: Color(0xFF777CEB))), SizedBox(height: 3), Text('Моя библиотека', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -.6))])),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FLINCY', style: TextStyle(fontSize: 10, letterSpacing: 2, fontWeight: FontWeight.w900, color: Color(0xFF777CEB))), SizedBox(height: 3), Text('Библиотека', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -.6))])),
           IconButton(tooltip: 'Статистика', onPressed: widget.onStats, icon: const Icon(Icons.insights_rounded)),
           IconButton(tooltip: 'Настройки', onPressed: widget.onSettings, icon: const Icon(Icons.tune_rounded)),
         ]))),
