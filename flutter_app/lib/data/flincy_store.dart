@@ -73,11 +73,10 @@ class FlincyStore {
         },
       ),
     );
-    _database = db;
     try {
       await _importLegacyData(db);
+      _database = db;
     } catch (_) {
-      _database = null;
       await db.close();
       rethrow;
     }
@@ -239,6 +238,19 @@ class FlincyStore {
   Future<void> saveReviewCount(String dayKey, int count) async {
     final db = await _readyDatabase();
     await db.insert('daily_stats', {'day_key': dayKey, 'reviewed': count}, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Commits the review schedule and its daily counter as one transaction.
+  Future<void> saveProgress(List<Map<String, dynamic>> decks, String dayKey, int count) async {
+    final db = await _readyDatabase();
+    await db.transaction((txn) async {
+      await txn.delete('cards');
+      await txn.delete('decks');
+      for (var i = 0; i < decks.length; i++) {
+        await _insertDeck(txn, decks[i], i);
+      }
+      await txn.insert('daily_stats', {'day_key': dayKey, 'reviewed': count}, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 
   Future<bool?> loadDarkMode() async {
