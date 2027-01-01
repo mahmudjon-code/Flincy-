@@ -74,7 +74,13 @@ class FlincyStore {
       ),
     );
     _database = db;
-    await _importLegacyData(db);
+    try {
+      await _importLegacyData(db);
+    } catch (_) {
+      _database = null;
+      await db.close();
+      rethrow;
+    }
   }
 
   Future<void> _importLegacyData(Database db) async {
