@@ -3,17 +3,17 @@ import 'package:flutter/material.dart';
 /// Flincy visual system. Keep all shared visual decisions here so every
 /// screen uses the same surfaces, spacing language, controls and typography.
 abstract final class FlincyTheme {
-  static const ink = Color(0xFF172033);
-  static const muted = Color(0xFF758098);
-  static const canvas = Color(0xFFF5F7FC);
-  static const surface = Color(0xFFFFFFFF);
-  static const line = Color(0xFFE6EAF2);
-  static const accent = Color(0xFF5B5CE2);
-  static const accentDark = Color(0xFF4546C5);
-  static const night = Color(0xFF101522);
-  static const nightSurface = Color(0xFF1A2232);
-  static const nightRaised = Color(0xFF222D40);
-  static const nightLine = Color(0xFF303B50);
+  static const ink = Color(0xFF174B3A);
+  static const muted = Color(0xFF71877B);
+  static const canvas = Color(0xFFF4F3E9);
+  static const surface = Color(0xFFFFFEF8);
+  static const line = Color(0xFFE1E7DC);
+  static const accent = Color(0xFF087F5B);
+  static const accentDark = Color(0xFF066649);
+  static const night = Color(0xFF10251D);
+  static const nightSurface = Color(0xFF19352A);
+  static const nightRaised = Color(0xFF234536);
+  static const nightLine = Color(0xFF315643);
 
   static ThemeData light(Color seed) {
     final scheme = ColorScheme.fromSeed(
@@ -39,11 +39,11 @@ abstract final class FlincyTheme {
       brightness: Brightness.dark,
       surface: nightSurface,
     ).copyWith(
-      primary: const Color(0xFF9292FF),
-      onPrimary: const Color(0xFF11152A),
-      secondary: const Color(0xFF54D6B5),
+      primary: const Color(0xFF65C99B),
+      onPrimary: const Color(0xFF10251D),
+      secondary: const Color(0xFF9AD8B8),
       surface: nightSurface,
-      onSurface: const Color(0xFFF1F3FA),
+      onSurface: const Color(0xFFF1F4E9),
       outline: nightLine,
       outlineVariant: nightLine,
     );
@@ -98,7 +98,7 @@ abstract final class FlincyTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: dark ? nightRaised : const Color(0xFFF0F2F8),
+        fillColor: dark ? nightRaised : const Color(0xFFEEF0E5),
         hintStyle: TextStyle(color: secondary),
         labelStyle: TextStyle(color: secondary),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
@@ -172,7 +172,7 @@ abstract final class FlincyTheme {
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: scheme.primary,
-        linearTrackColor: dark ? nightRaised : const Color(0xFFE7EAF3),
+        linearTrackColor: dark ? nightRaised : const Color(0xFFDCE6DA),
         circularTrackColor: dark ? nightRaised : const Color(0xFFE7EAF3),
       ),
       navigationBarTheme: NavigationBarThemeData(
