@@ -685,7 +685,81 @@ class DeckEditorPage extends StatefulWidget{const DeckEditorPage({super.key,requ
 class _DeckEditorPageState extends State<DeckEditorPage>{late TextEditingController name;late List<_EditRow> rows;@override void initState(){super.initState();name=TextEditingController(text:widget.deck.name);rows=widget.deck.cards.map((c)=>_EditRow.from(c)).toList();} @override void dispose(){name.dispose();for(final r in rows)r.dispose();super.dispose();}
  Future<void> addRow()async{setState(()=>rows.insert(0,_EditRow()));}
  Future<void> saveAll()async{if(name.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Введите название колоды')));return;}final next=<WordCard>[];for(final r in rows){final en=r.en.text.trim(),tr=r.tr.text.trim();if(en.isEmpty||tr.isEmpty)continue;final c=r.original??WordCard(id:uid());c.en=en;c.tr=tr;c.ex=r.ex.text.trim();c.note=r.note.text.trim();c.img=r.image;c.lvl=r.level;next.add(c);}widget.deck.name=name.text.trim();widget.deck.cards=next;await app.save();if(mounted)Navigator.pop(context);}
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Редактировать колоду'),leading:IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back)),actions:[IconButton(onPressed:addRow,icon:const Icon(Icons.add)),TextButton(onPressed:saveAll,child:const Text('Сохранить'))]),body:ListView(padding:const EdgeInsets.all(16),children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Название колоды')),Text('Слова (${rows.length})',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),for(final r in rows)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Row(children:[Expanded(child:Text(r.original?.en??'Новое слово',style:const TextStyle(fontWeight:FontWeight.w800))),PopupMenuButton<String>(onSelected:(v)async{if(v=='level'){final l=await selectLevel(context,allowEmpty:true);if(l!=null)setState(()=>r.level=l.isEmpty?null:l);}if(v=='photo'){final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:80,maxWidth:1000);if(f!=null){final bytes=await f.readAsBytes();if(mounted)setState(()=>r.image=base64Encode(bytes));}}if(v=='removePhoto')setState(()=>r.image=null);if(v=='delete')setState(()=>rows.remove(r));},itemBuilder:(_)=>[const PopupMenuItem(value:'level',child:Text('Уровень')),const PopupMenuItem(value:'photo',child:Text('Добавить фото')),if(r.image!=null)const PopupMenuItem(value:'removePhoto',child:Text('Убрать фото')),const PopupMenuItem(value:'delete',child:Text('Удалить слово'))])]),TextField(controller:r.en,decoration:const InputDecoration(labelText:'Слово')),TextField(controller:r.tr,decoration:const InputDecoration(labelText:'Перевод')),TextField(controller:r.ex,decoration:const InputDecoration(labelText:'Пример')),TextField(controller:r.note,decoration:const InputDecoration(labelText:'Заметка')),if(r.level!=null)Align(alignment:Alignment.centerLeft,child:Chip(label:Text(r.level!))),if(r.image!=null)Image.memory(base64Decode(r.image!.split(',').last),height:90)])))]));}
+ @override
+Widget build(BuildContext context) => Scaffold(
+  appBar: AppBar(
+    title: const Text('Редактор колоды'),
+    actions: [
+      IconButton(tooltip: 'Добавить карточку', onPressed: addRow, icon: const Icon(Icons.add_rounded)),
+      TextButton(onPressed: saveAll, child: const Text('Сохранить')),
+    ],
+  ),
+  body: ListView(
+    padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+    children: [
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withOpacity(.08), borderRadius: BorderRadius.circular(19)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Название колоды', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          TextField(controller: name, decoration: const InputDecoration(hintText: 'Например, Academic English')),
+          const SizedBox(height: 8),
+          Text('Карточек в редакторе: ' + rows.length.toString(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      Row(children: [
+        const Expanded(child: Text('Содержание', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900))),
+        FilledButton.tonalIcon(onPressed: addRow, icon: const Icon(Icons.add_rounded), label: const Text('Добавить')),
+      ]),
+      const SizedBox(height: 8),
+      for (var i = 0; i < rows.length; i++) Builder(builder: (context) {
+        final r = rows[i];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withOpacity(.10), borderRadius: BorderRadius.circular(10)), child: Text((i + 1).toString(), style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900))),
+                const SizedBox(width: 9),
+                Expanded(child: Text(r.original?.en.isNotEmpty == true ? r.original!.en : 'Новая карточка', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800))),
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    if (v == 'level') { final l = await selectLevel(context, allowEmpty: true); if (l != null && mounted) setState(() => r.level = l.isEmpty ? null : l); }
+                    if (v == 'photo') { final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80, maxWidth: 1000); if (f != null) { final bytes = await f.readAsBytes(); if (mounted) setState(() => r.image = base64Encode(bytes)); } }
+                    if (v == 'removePhoto') setState(() => r.image = null);
+                    if (v == 'delete') setState(() { rows.remove(r); r.dispose(); });
+                  },
+                  itemBuilder: (_) => [const PopupMenuItem(value: 'level', child: Text('Уровень CEFR')), const PopupMenuItem(value: 'photo', child: Text('Добавить фото')), if (r.image != null) const PopupMenuItem(value: 'removePhoto', child: Text('Убрать фото')), const PopupMenuItem(value: 'delete', child: Text('Удалить карточку'))],
+                ),
+              ]),
+              const SizedBox(height: 8),
+              TextField(controller: r.en, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Слово или выражение', prefixIcon: Icon(Icons.translate_rounded))),
+              const SizedBox(height: 8),
+              TextField(controller: r.tr, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Перевод', prefixIcon: Icon(Icons.language_rounded))),
+              const SizedBox(height: 8),
+              TextField(controller: r.ex, maxLines: 2, decoration: const InputDecoration(labelText: 'Пример употребления', prefixIcon: Icon(Icons.format_quote_rounded))),
+              const SizedBox(height: 8),
+              TextField(controller: r.note, maxLines: 2, decoration: const InputDecoration(labelText: 'Заметка', prefixIcon: Icon(Icons.notes_rounded))),
+              if (r.level != null || r.image != null) Padding(
+                padding: const EdgeInsets.only(top: 9),
+                child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (r.level != null) Chip(avatar: const Icon(Icons.school_rounded, size: 15), label: Text(r.level!)),
+                  if (r.image != null) ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(base64Decode(r.image!.split(',').last), height: 62, width: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())),
+                ]),
+              ),
+            ]),
+          ),
+        );
+      }),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: saveAll, icon: const Icon(Icons.save_rounded), label: const Text('Сохранить изменения'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))),
+    ],
+  ),
+);
+
 class _EditRow{_EditRow({this.original}):en=TextEditingController(text:original?.en??''),tr=TextEditingController(text:original?.tr??''),ex=TextEditingController(text:original?.ex??''),note=TextEditingController(text:original?.note??''),image=original?.img,level=original?.lvl;factory _EditRow.from(WordCard c)=>_EditRow(original:c);final WordCard? original;final TextEditingController en,tr,ex,note;String? image,level;void dispose(){en.dispose();tr.dispose();ex.dispose();note.dispose();}}
 
 class StudyPage extends StatefulWidget{const StudyPage({super.key,required this.cards,this.deck,required this.mode});final List<WordCard> cards;final WordDeck? deck;final String mode;@override State<StudyPage> createState()=>_StudyPageState();}
