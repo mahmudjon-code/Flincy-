@@ -81,6 +81,21 @@ abstract final class FlincyTheme {
           .apply(bodyColor: foreground, displayColor: foreground),
       iconTheme: IconThemeData(color: secondary),
       dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
+      cardTheme: CardThemeData(
+        color: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: const EdgeInsets.only(bottom: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: border),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: secondary,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: dark ? nightRaised : const Color(0xFFF0F2F8),
